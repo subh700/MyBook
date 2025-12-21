@@ -1,0 +1,815 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{Data Cleaning and Validation}
+\par Data cleaning for time series extends beyond simple outlier removal and missing value handling
+to encompass temporal consistency validation, business rule enforcement, and maintaining the
+integrity of temporal relationships. Effective cleaning preserves the underlying signal while
+removing artifacts that could compromise analysis quality.
+
+\section{Temporal Consistency Validation}
+\subsection{Timestamp Integrity Checks}
+
+\begin{marginfigure}[4.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/6.1%20Chronological%20Ordering%20Validation.py}
+\end{marginfigure}
+\textbf{Chronological Ordering Validation:}
+\begin{lstlisting}[style=mypython]
+def validate_temporal_ordering(data, timestamp_col='timestamp'):
+"""
+Comprehensive validation of temporal ordering and consistency.
+"""
+issues = {
+	'duplicate_timestamps': [],
+	'out_of_order': [],
+	'future_timestamps': [],
+	'impossible_timestamps': [],
+	'frequency_violations': []
+}
+
+timestamps = data[timestamp_col]
+
+# Check for duplicates
+duplicates = timestamps[timestamps.duplicated()]
+issues['duplicate_timestamps'] = duplicates.tolist()
+
+# Check chronological ordering
+for i in range(1, len(timestamps)):
+if timestamps.iloc[i] <= timestamps.iloc[i-1]:
+issues['out_of_order'].append({
+	'index': i,
+	'timestamp': timestamps.iloc[i],
+	'previous': timestamps.iloc[i-1]
+})
+
+# Check for future timestamps
+current_time = pd.Timestamp.now()
+future_mask = timestamps > current_time
+issues['future_timestamps'] = timestamps[future_mask].tolist()
+
+# Check for impossible timestamps (before year 1900 or too far in future)
+min_valid = pd.Timestamp('1900-01-01')
+max_valid = pd.Timestamp('2100-01-01')
+impossible_mask = (timestamps < min_valid) | (timestamps > max_valid)
+issues['impossible_timestamps'] = timestamps[impossible_mask].tolist()
+
+# Infer expected frequency and check violations
+inferred_freq = pd.infer_freq(timestamps.sort_values())
+if inferred_freq:
+expected_range = pd.date_range(
+start=timestamps.min(), 
+end=timestamps.max(), 
+freq=inferred_freq
+)
+missing_timestamps = expected_range.difference(timestamps)
+issues['frequency_violations'] = missing_timestamps.tolist()
+
+return issues
+
+def repair_timestamp_issues(data, timestamp_col='timestamp', strategy='conservative'):
+"""
+Repair common timestamp issues based on specified strategy.
+"""
+repaired_data = data.copy()
+repair_log = []
+
+if strategy == 'conservative':
+# Remove duplicates, keeping first occurrence
+before_count = len(repaired_data)
+repaired_data = repaired_data.drop_duplicates(subset=[timestamp_col], keep='first')
+after_count = len(repaired_data)
+
+if before_count != after_count:
+repair_log.append(f"Removed {before_count - after_count} duplicate timestamps")
+
+# Sort by timestamp to fix ordering
+repaired_data = repaired_data.sort_values(timestamp_col)
+repair_log.append("Sorted data chronologically")
+
+# Remove impossible timestamps
+min_valid = pd.Timestamp('1900-01-01')
+max_valid = pd.Timestamp('2100-01-01')
+valid_mask = (
+(repaired_data[timestamp_col] >= min_valid) & 
+(repaired_data[timestamp_col] <= max_valid)
+)
+
+invalid_count = (~valid_mask).sum()
+if invalid_count > 0:
+repaired_data = repaired_data[valid_mask]
+repair_log.append(f"Removed {invalid_count} invalid timestamps")
+
+return repaired_data, repair_log
+
+\end{lstlisting}
+
+
+
+\subsection{ Frequency Regularization}
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/6.1%20Adaptive%20Frequency%20Detection.py}
+\end{marginfigure}
+\textbf{Adaptive Frequency Detection:}
+\begin{lstlisting}[style=mypython]
+def detect_and_regularize_frequency(data, timestamp_col='timestamp', value_col='value'):
+"""
+Detect the most appropriate frequency and regularize the time series.
+"""
+timestamps = data[timestamp_col]
+
+# Calculate time differences
+time_diffs = timestamps.diff().dropna()
+
+# Find the most common time difference (mode)
+mode_diff = time_diffs.mode().iloc[0] if not time_diffs.mode().empty else None
+
+# Calculate frequency statistics
+freq_stats = {
+	'mean_diff': time_diffs.mean(),
+	'median_diff': time_diffs.median(),
+	'mode_diff': mode_diff,
+	'std_diff': time_diffs.std(),
+	'regularity_score': calculate_regularity_score(time_diffs)
+}
+
+# Determine best frequency for regularization
+if freq_stats['regularity_score'] > 0.8:  # Highly regular
+target_freq = freq_stats['mode_diff']
+else:  # Irregular - use median as compromise
+target_freq = freq_stats['median_diff']
+
+# Create regular time index
+regular_index = pd.date_range(
+start=timestamps.min(),
+end=timestamps.max(),
+freq=target_freq
+)
+
+# Reindex data to regular frequency
+data_indexed = data.set_index(timestamp_col)
+regularized_data = data_indexed.reindex(regular_index, method='nearest', tolerance=target_freq/2)
+
+return {
+	'regularized_data': regularized_data,
+	'frequency_stats': freq_stats,
+	'target_frequency': target_freq,
+	'regularity_improvement': calculate_regularity_improvement(timestamps, regular_index)
+}
+
+def calculate_regularity_score(time_diffs):
+"""Calculate how regular the time intervals are (0=irregular, 1=perfectly regular)."""
+if len(time_diffs) == 0:
+return 0
+
+mode_diff = time_diffs.mode().iloc[0] if not time_diffs.mode().empty else time_diffs.median()
+deviations = np.abs(time_diffs - mode_diff)
+
+# Normalize deviations by mode difference
+normalized_deviations = deviations / mode_diff
+
+# Calculate regularity as inverse of average relative deviation
+avg_deviation = normalized_deviations.mean()
+regularity = max(0, 1 - avg_deviation)
+
+return regularity
+
+\end{lstlisting}
+
+
+
+\section{Business Rule Validation}
+\subsection{Domain-Specific Constraints}
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/6.2%20Financial%20Data%20Validation.py}
+\end{marginfigure}
+\textbf{Financial Data Validation:}
+\begin{lstlisting}[style=mypython]
+class FinancialDataValidator:
+"""Comprehensive validation for financial time series data."""
+
+def __init__(self, instrument_type='stock'):
+self.instrument_type = instrument_type
+self.validation_rules = self._initialize_rules()
+
+def _initialize_rules(self):
+"""Initialize validation rules based on instrument type."""
+base_rules = {
+	'price_positive': True,
+	'volume_non_negative': True,
+	'reasonable_price_changes': True,
+	'market_hours_only': False  # Can be enabled for specific markets
+}
+
+if self.instrument_type == 'stock':
+base_rules.update({
+	'max_daily_change': 0.20,  # 20% maximum daily change
+	'min_price': 0.01,  # Minimum price in dollars
+	'max_price': 10000,  # Maximum reasonable stock price
+})
+elif self.instrument_type == 'forex':
+base_rules.update({
+	'max_daily_change': 0.10,  # 10% maximum daily change
+	'min_price': 0.0001,  # Minimum forex rate
+	'max_price': 1000,  # Maximum reasonable forex rate
+})
+
+return base_rules
+
+def validate_data(self, data, price_col='close', volume_col='volume'):
+"""Perform comprehensive validation of financial data."""
+violations = {
+	'negative_prices': [],
+	'negative_volumes': [],
+	'excessive_price_changes': [],
+	'impossible_values': [],
+	'market_hours_violations': []
+}
+
+# Price validation
+negative_price_mask = data[price_col] <= 0
+violations['negative_prices'] = data[negative_price_mask].index.tolist()
+
+# Volume validation (if available)
+if volume_col in data.columns:
+negative_volume_mask = data[volume_col] < 0
+violations['negative_volumes'] = data[negative_volume_mask].index.tolist()
+
+# Price change validation
+price_changes = data[price_col].pct_change()
+excessive_change_mask = np.abs(price_changes) > self.validation_rules['max_daily_change']
+violations['excessive_price_changes'] = data[excessive_change_mask].index.tolist()
+
+# Impossible value ranges
+impossible_mask = (
+(data[price_col] < self.validation_rules['min_price']) |
+(data[price_col] > self.validation_rules['max_price'])
+)
+violations['impossible_values'] = data[impossible_mask].index.tolist()
+
+return violations
+
+def clean_violations(self, data, violations, strategy='conservative'):
+"""Clean identified violations based on strategy."""
+cleaned_data = data.copy()
+cleaning_log = []
+
+if strategy == 'conservative':
+# Remove rows with negative prices or volumes
+invalid_rows = set()
+invalid_rows.update(violations['negative_prices'])
+invalid_rows.update(violations['negative_volumes'])
+invalid_rows.update(violations['impossible_values'])
+
+if invalid_rows:
+cleaned_data = cleaned_data.drop(index=list(invalid_rows))
+cleaning_log.append(f"Removed {len(invalid_rows)} rows with invalid values")
+
+# Cap excessive price changes
+if violations['excessive_price_changes']:
+for idx in violations['excessive_price_changes']:
+if idx in cleaned_data.index:
+# Replace with interpolated value
+interpolated_value = self._interpolate_price(cleaned_data, idx)
+cleaned_data.loc[idx, 'close'] = interpolated_value
+
+cleaning_log.append(f"Capped {len(violations['excessive_price_changes'])} excessive price changes")
+
+return cleaned_data, cleaning_log
+
+def _interpolate_price(self, data, problem_index, window=5):
+"""Interpolate price for problematic observations."""
+# Get surrounding valid observations
+start_idx = max(0, data.index.get_loc(problem_index) - window)
+end_idx = min(len(data), data.index.get_loc(problem_index) + window + 1)
+
+surrounding_data = data.iloc[start_idx:end_idx]
+valid_data = surrounding_data[surrounding_data.index != problem_index]
+
+if len(valid_data) >= 2:
+# Linear interpolation based on time
+interp_value = valid_data['close'].interpolate(method='time').loc[problem_index]
+return interp_value
+else:
+# Fallback to previous valid value
+return data['close'].loc[:problem_index].dropna().iloc[-1]
+
+\end{lstlisting}
+
+
+\textbf{IoT Sensor Validation:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/6.2%20IoT%20Sensor%20Validation.py}
+\end{marginfigure}
+
+\begin{lstlisting}[style=mypython]
+class IoTSensorValidator:
+"""Validation for IoT sensor time series data."""
+
+def __init__(self, sensor_type='temperature', unit='celsius'):
+self.sensor_type = sensor_type
+self.unit = unit
+self.physical_limits = self._set_physical_limits()
+self.quality_thresholds = self._set_quality_thresholds()
+
+def _set_physical_limits(self):
+"""Set physically possible limits based on sensor type."""
+limits = {
+	'temperature': {
+		'celsius': (-273.15, 200),    # Absolute zero to very high temp
+		'fahrenheit': (-459.67, 392), # Absolute zero to very high temp
+	},
+	'humidity': (0, 100),             # Percentage
+	'pressure': (0, 2000),            # Reasonable atmospheric pressure range (hPa)
+	'flow_rate': (0, None),           # Cannot be negative
+	'ph': (0, 14),                    # pH scale
+	'voltage': (-1000, 1000),         # Reasonable voltage range
+}
+
+return limits.get(self.sensor_type, (-float('inf'), float('inf')))
+
+def _set_quality_thresholds(self):
+"""Set data quality thresholds for anomaly detection."""
+return {
+	'max_rate_of_change': self._get_max_rate_of_change(),
+	'stuck_value_threshold': 10,  # Same value for 10+ consecutive readings
+	'noise_level_threshold': 3,   # Standard deviations for noise detection
+}
+
+def _get_max_rate_of_change(self):
+"""Get maximum reasonable rate of change per time unit."""
+rates = {
+	'temperature': 5.0,    # 5 degrees per minute maximum
+	'humidity': 10.0,      # 10% per minute maximum
+	'pressure': 50.0,      # 50 hPa per minute maximum
+	'flow_rate': 100.0,    # Depends on application
+}
+return rates.get(self.sensor_type, float('inf'))
+
+def validate_sensor_data(self, data, value_col='value', timestamp_col='timestamp'):
+"""Comprehensive IoT sensor data validation."""
+violations = {
+	'out_of_range': [],
+	'excessive_rate_change': [],
+	'stuck_values': [],
+	'noise_anomalies': [],
+	'sensor_drift': [],
+	'calibration_issues': []
+}
+
+# Physical range validation
+if isinstance(self.physical_limits, tuple):
+min_val, max_val = self.physical_limits
+if min_val is not None:
+violations['out_of_range'].extend(
+data[data[value_col] < min_val].index.tolist()
+)
+if max_val is not None:
+violations['out_of_range'].extend(
+data[data[value_col] > max_val].index.tolist()
+)
+
+# Rate of change validation
+if self.quality_thresholds['max_rate_of_change'] < float('inf'):
+time_diff = data[timestamp_col].diff().dt.total_seconds() / 60  # Convert to minutes
+value_diff = data[value_col].diff()
+rate_of_change = np.abs(value_diff / time_diff)
+
+excessive_rate_mask = rate_of_change > self.quality_thresholds['max_rate_of_change']
+violations['excessive_rate_change'] = data[excessive_rate_mask].index.tolist()
+
+# Stuck value detection
+stuck_sequences = self._detect_stuck_values(
+data[value_col], 
+threshold=self.quality_thresholds['stuck_value_threshold']
+)
+violations['stuck_values'] = stuck_sequences
+
+# Sensor drift detection
+drift_points = self._detect_sensor_drift(data[value_col])
+violations['sensor_drift'] = drift_points
+
+return violations
+
+def _detect_stuck_values(self, series, threshold=10):
+"""Detect sequences of identical values (stuck sensor)."""
+stuck_sequences = []
+current_sequence = []
+
+for i in range(1, len(series)):
+if series.iloc[i] == series.iloc[i-1]:
+if not current_sequence:
+current_sequence = [series.index[i-1]]
+current_sequence.append(series.index[i])
+else:
+if len(current_sequence) >= threshold:
+stuck_sequences.extend(current_sequence)
+current_sequence = []
+
+# Check final sequence
+if len(current_sequence) >= threshold:
+stuck_sequences.extend(current_sequence)
+
+return stuck_sequences
+
+def _detect_sensor_drift(self, series, window_size=100):
+"""Detect gradual sensor drift using statistical process control."""
+drift_points = []
+
+if len(series) < window_size * 2:
+return drift_points
+
+# Calculate rolling statistics
+rolling_mean = series.rolling(window=window_size).mean()
+rolling_std = series.rolling(window=window_size).std()
+
+# Detect significant shifts in mean
+for i in range(window_size, len(rolling_mean) - window_size):
+before_mean = rolling_mean.iloc[i - window_size:i].mean()
+after_mean = rolling_mean.iloc[i:i + window_size].mean()
+
+# Statistical significance test for mean shift
+pooled_std = np.sqrt(
+(rolling_std.iloc[i - window_size:i].var() + 
+rolling_std.iloc[i:i + window_size].var()) / 2
+)
+
+if pooled_std > 0:
+t_stat = abs(after_mean - before_mean) / (pooled_std * np.sqrt(2/window_size))
+if t_stat > 2.0:  # Roughly 95% confidence
+drift_points.append(series.index[i])
+
+return drift_points
+
+\end{lstlisting}
+
+
+
+\section{Data Type and Format Standardization}
+\subsection{Unified Data Type Conversion}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/6.3%20Robust%20Type%20Inference%20and%20Conversion.py}
+\end{marginfigure}
+\textbf{Robust Type Inference and Conversion:}
+\begin{lstlisting}[style=mypython]
+def standardize_data_types(data, type_hints=None, error_handling='coerce'):
+"""
+Intelligent data type standardization for time series data.
+"""
+standardized_data = data.copy()
+conversion_log = []
+
+for column in data.columns:
+original_dtype = data[column].dtype
+
+# Apply explicit type hints if provided
+if type_hints and column in type_hints:
+target_type = type_hints[column]
+try:
+if target_type == 'datetime':
+standardized_data[column] = pd.to_datetime(
+data[column], 
+errors=error_handling,
+infer_datetime_format=True
+)
+elif target_type == 'numeric':
+standardized_data[column] = pd.to_numeric(
+data[column], 
+errors=error_handling
+)
+elif target_type == 'category':
+standardized_data[column] = data[column].astype('category')
+
+conversion_log.append(f"{column}: {original_dtype} -> {target_type}")
+
+except Exception as e:
+conversion_log.append(f"{column}: conversion failed - {str(e)}")
+continue
+
+# Automatic type inference for unspecified columns
+else:
+inferred_type = infer_optimal_dtype(data[column])
+
+if inferred_type != original_dtype:
+try:
+standardized_data[column] = data[column].astype(inferred_type)
+conversion_log.append(f"{column}: {original_dtype} -> {inferred_type}")
+except Exception as e:
+conversion_log.append(f"{column}: auto-conversion failed - {str(e)}")
+
+return standardized_data, conversion_log
+
+def infer_optimal_dtype(series):
+"""Infer the optimal data type for a pandas Series."""
+# Skip if already optimal
+if series.dtype in ['datetime64[ns]', 'category']:
+return series.dtype
+
+# Try datetime conversion if string-like
+if series.dtype == 'object':
+# Sample a few values to test datetime conversion
+sample_values = series.dropna().head(100)
+try:
+pd.to_datetime(sample_values, errors='raise')
+return 'datetime64[ns]'
+except:
+pass
+
+# Check if categorical (low cardinality)
+unique_ratio = len(series.unique()) / len(series.dropna())
+if unique_ratio < 0.1 and len(series.unique()) < 1000:
+return 'category'
+
+# Try numeric conversion
+if series.dtype == 'object':
+try:
+pd.to_numeric(series.dropna().head(100), errors='raise')
+# Determine if integer or float
+numeric_series = pd.to_numeric(series, errors='coerce')
+if numeric_series.dropna().apply(lambda x: x.is_integer()).all():
+# Check if can fit in smaller integer types
+min_val = numeric_series.min()
+max_val = numeric_series.max()
+
+if min_val >= -128 and max_val <= 127:
+return 'int8'
+elif min_val >= -32768 and max_val <= 32767:
+return 'int16'
+elif min_val >= -2147483648 and max_val <= 2147483647:
+return 'int32'
+else:
+return 'int64'
+else:
+return 'float64'
+except:
+return 'object'  # Keep as object if conversion fails
+
+return series.dtype  # Return current dtype if no optimization found
+
+\end{lstlisting}
+
+
+
+
+\subsection{ Unit Standardization and Conversion}
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/6.3%20Automated%20Unit%20Detection%20and%20Conversion.py}
+\end{marginfigure}
+\textbf{Automated Unit Detection and Conversion:}
+\begin{lstlisting}[style=mypython]
+class UnitStandardizer:
+"""Standardize units across time series data."""
+
+def __init__(self):
+self.unit_conversions = {
+	'temperature': {
+		'fahrenheit_to_celsius': lambda f: (f - 32) * 5/9,
+		'kelvin_to_celsius': lambda k: k - 273.15,
+		'celsius_to_fahrenheit': lambda c: c * 9/5 + 32,
+		'celsius_to_kelvin': lambda c: c + 273.15,
+	},
+	'pressure': {
+		'psi_to_pascal': lambda psi: psi * 6894.76,
+		'bar_to_pascal': lambda bar: bar * 100000,
+		'mmhg_to_pascal': lambda mmhg: mmhg * 133.322,
+	},
+	'distance': {
+		'feet_to_meters': lambda ft: ft * 0.3048,
+		'inches_to_meters': lambda inch: inch * 0.0254,
+		'miles_to_meters': lambda mi: mi * 1609.34,
+	},
+	'volume': {
+		'gallons_to_liters': lambda gal: gal * 3.78541,
+		'cubic_feet_to_liters': lambda cf: cf * 28.3168,
+	}
+}
+
+def detect_unit(self, data, column_name, unit_hint=None):
+"""Detect the unit of measurement for a given column."""
+if unit_hint:
+return unit_hint
+
+# Unit detection heuristics based on column name and value ranges
+column_lower = column_name.lower()
+values = data.dropna()
+
+if any(temp_word in column_lower for temp_word in ['temp', 'temperature']):
+# Temperature unit detection based on typical ranges
+min_val, max_val = values.min(), values.max()
+
+if min_val >= -50 and max_val <= 50:
+return 'celsius'
+elif min_val >= 200 and max_val <= 400:
+return 'kelvin'
+elif min_val >= -50 and max_val <= 120:
+return 'fahrenheit'
+
+elif any(press_word in column_lower for press_word in ['pressure', 'press']):
+min_val, max_val = values.min(), values.max()
+
+if min_val >= 900 and max_val <= 1100:
+return 'hpa'  # Atmospheric pressure in hPa
+elif min_val >= 0 and max_val <= 50:
+return 'psi'
+elif min_val >= 90000 and max_val <= 110000:
+return 'pascal'
+
+return 'unknown'
+
+def standardize_units(self, data, column_units, target_units):
+"""
+Standardize units across specified columns.
+
+Args:
+data: DataFrame with time series data
+column_units: Dict mapping column names to their current units
+target_units: Dict mapping column names to desired units
+"""
+standardized_data = data.copy()
+conversion_log = []
+
+for column, current_unit in column_units.items():
+if column not in data.columns:
+continue
+
+target_unit = target_units.get(column, current_unit)
+
+if current_unit == target_unit:
+continue
+
+# Find appropriate conversion
+conversion_key = f"{current_unit}_to_{target_unit}"
+
+# Search through unit conversion categories
+conversion_func = None
+for category, conversions in self.unit_conversions.items():
+if conversion_key in conversions:
+conversion_func = conversions[conversion_key]
+break
+
+if conversion_func:
+try:
+standardized_data[column] = conversion_func(data[column])
+conversion_log.append(f"{column}: {current_unit} -> {target_unit}")
+except Exception as e:
+conversion_log.append(f"{column}: conversion failed - {str(e)}")
+else:
+conversion_log.append(f"{column}: no conversion available for {current_unit} -> {target_unit}")
+
+return standardized_data, conversion_log
+
+\end{lstlisting}
+
+
+
+\section{Comprehensive Validation Pipeline}
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/6.4%20Integrated%20Data%20Cleaning%20Workflow.py}
+\end{marginfigure}
+\textbf{Integrated Data Cleaning Workflow:}
+\begin{lstlisting}[style=mypython]
+class TimeSeriesDataCleaner:
+"""Comprehensive time series data cleaning pipeline."""
+
+def __init__(self, domain='general', validation_rules=None):
+self.domain = domain
+self.validation_rules = validation_rules or {}
+self.cleaning_history = []
+
+# Initialize domain-specific validators
+if domain == 'financial':
+self.domain_validator = FinancialDataValidator()
+elif domain == 'iot':
+self.domain_validator = IoTSensorValidator()
+else:
+self.domain_validator = None
+
+def clean_data(self, data, timestamp_col='timestamp', value_cols=None, 
+cleaning_strategy='comprehensive'):
+"""
+Execute comprehensive data cleaning pipeline.
+"""
+if value_cols is None:
+value_cols = [col for col in data.columns if col != timestamp_col]
+
+cleaning_steps = []
+cleaned_data = data.copy()
+
+# Step 1: Timestamp validation and repair
+if cleaning_strategy in ['comprehensive', 'temporal']:
+timestamp_issues = validate_temporal_ordering(cleaned_data, timestamp_col)
+if any(timestamp_issues.values()):
+cleaned_data, repair_log = repair_timestamp_issues(
+cleaned_data, timestamp_col, strategy='conservative'
+)
+cleaning_steps.extend(repair_log)
+
+# Step 2: Data type standardization
+if cleaning_strategy in ['comprehensive', 'format']:
+cleaned_data, type_log = standardize_data_types(cleaned_data)
+cleaning_steps.extend(type_log)
+
+# Step 3: Domain-specific validation
+if self.domain_validator and cleaning_strategy in ['comprehensive', 'domain']:
+for value_col in value_cols:
+violations = self.domain_validator.validate_data(cleaned_data, value_col)
+if any(violations.values()):
+cleaned_data, domain_log = self.domain_validator.clean_violations(
+cleaned_data, violations, strategy='conservative'
+)
+cleaning_steps.extend(domain_log)
+
+# Step 4: Statistical outlier detection and treatment
+if cleaning_strategy in ['comprehensive', 'outliers']:
+for value_col in value_cols:
+outlier_results = stl_outlier_detection(cleaned_data[value_col])
+if len(outlier_results['outlier_indices']) > 0:
+treatment_results = outlier_interpolation_with_uncertainty(
+cleaned_data[value_col], 
+outlier_results['outlier_indices']
+)
+cleaned_data[value_col] = treatment_results['treated_data']
+cleaning_steps.append(f"Treated {len(outlier_results['outlier_indices'])} outliers in {value_col}")
+
+# Step 5: Missing data imputation
+if cleaning_strategy in ['comprehensive', 'missing']:
+for value_col in value_cols:
+missing_count = cleaned_data[value_col].isnull().sum()
+if missing_count > 0:
+# Choose imputation method based on missing pattern
+if missing_count / len(cleaned_data) < 0.05:  # < 5% missing
+cleaned_data[value_col] = cleaned_data[value_col].interpolate(method='time')
+cleaning_steps.append(f"Interpolated {missing_count} missing values in {value_col}")
+else:
+# Use more sophisticated imputation for higher missing rates
+imputed_values = seasonal_knn_imputation(cleaned_data[value_col])
+cleaned_data[value_col] = imputed_values
+cleaning_steps.append(f"Applied seasonal KNN imputation for {missing_count} missing values in {value_col}")
+
+# Step 6: Final validation
+final_quality_score = self._calculate_quality_score(cleaned_data, value_cols)
+
+# Record cleaning history
+self.cleaning_history.append({
+	'timestamp': pd.Timestamp.now(),
+	'strategy': cleaning_strategy,
+	'steps_performed': cleaning_steps,
+	'initial_shape': data.shape,
+	'final_shape': cleaned_data.shape,
+	'quality_score': final_quality_score
+})
+
+return {
+	'cleaned_data': cleaned_data,
+	'cleaning_log': cleaning_steps,
+	'quality_score': final_quality_score,
+	'data_reduction': 1 - (len(cleaned_data) / len(data))
+}
+
+def _calculate_quality_score(self, data, value_cols):
+"""Calculate overall data quality score (0-1 scale)."""
+scores = []
+
+for col in value_cols:
+if col not in data.columns:
+continue
+
+series = data[col]
+
+# Completeness score
+completeness = 1 - (series.isnull().sum() / len(series))
+
+# Consistency score (based on outlier rate)
+outlier_results = stl_outlier_detection(series.dropna())
+consistency = 1 - (len(outlier_results['outlier_indices']) / len(series.dropna()))
+
+# Temporal regularity score
+if len(data) > 1:
+time_diffs = data.index.to_series().diff().dropna()
+regularity = calculate_regularity_score(time_diffs)
+else:
+regularity = 1.0
+
+col_score = (completeness + consistency + regularity) / 3
+scores.append(col_score)
+
+return np.mean(scores) if scores else 0.0
+
+\end{lstlisting}
+	
+\par This comprehensive data cleaning framework provides:
+\begin{enumerate}
+	\item  \textbf{Temporal Consistency:} Ensures proper chronological ordering and frequency
+	\item \textbf{Domain Validation:} Applies business rules specific to the application domain
+	\item \textbf{Statistical Quality:} Removes outliers and handles missing data appropriately
+	\item \textbf{Format Standardization:} Ensures consistent data types and units
+	\item \textbf{Quality Tracking:} Monitors cleaning effectiveness and maintains audit trails
+\end{enumerate}
+
+\par  The modular design allows for selective application of cleaning steps based on specific requirements and data characteristics.

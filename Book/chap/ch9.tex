@@ -1,0 +1,1324 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{ Decomposition and Signal Processing}
+\par Time series decomposition separates complex temporal signals into interpretable components, enabling focused analysis of trends, seasonal patterns, and noise characteristics. This chapter covers advanced decomposition techniques from classical methods to cutting-edge signal processing approaches, providing comprehensive tools for extracting meaningful signal components.
+
+\section{Classical Decomposition Methods}
+\subsection{Additive and Multiplicative Decomposition}
+\textbf{Enhanced Classical Decomposition Framework:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/9.1%20Enhanced%20Classical%20Decomposition%20Framework.py
+	}
+\end{marginfigure}
+
+
+
+\begin{lstlisting}[style=mypython] def class EnhancedClassicalDecomposition:
+	"""
+	Advanced classical decomposition with robust estimation and 
+	multiple decomposition models.
+	"""
+	
+	def __init__(self, period=None, model='auto', robust=True):
+	self.period = period
+	self.model = model  # 'additive', 'multiplicative', 'auto'
+	self.robust = robust
+	
+	def decompose(self, data, timestamp_col=None):
+	"""
+	Perform enhanced classical decomposition with automatic model selection.
+	"""
+	series = data if isinstance(data, pd.Series) else data.iloc[:, 0]
+	
+	# Automatic period detection if not specified
+	if self.period is None:
+	self.period = self._detect_period(series)
+	
+	# Automatic model selection if not specified
+	if self.model == 'auto':
+	decomposition_model = self._select_model(series)
+	else:
+	decomposition_model = self.model
+	
+	# Perform decomposition based on selected model
+	if decomposition_model == 'additive':
+	decomposition = self._additive_decomposition(series)
+	elif decomposition_model == 'multiplicative':
+	decomposition = self._multiplicative_decomposition(series)
+	else:  # pseudo-additive or mixed
+	decomposition = self._pseudo_additive_decomposition(series)
+	
+	# Add diagnostic information
+	decomposition['model_used'] = decomposition_model
+	decomposition['period_detected'] = self.period
+	decomposition['decomposition_quality'] = self._assess_decomposition_quality(
+	series, decomposition
+	)
+	
+	return decomposition
+	
+	def _detect_period(self, series, max_period=None):
+	"""Automatically detect the dominant period using multiple methods."""
+	from scipy.signal import find_peaks
+	from scipy.fft import fft, fftfreq
+	
+	if max_period is None:
+	max_period = len(series) // 4
+	
+	# Method 1: Autocorrelation-based detection
+	autocorr_period = self._autocorr_period_detection(series, max_period)
+	
+	# Method 2: FFT-based detection
+	fft_period = self._fft_period_detection(series, max_period)
+	
+	# Method 3: Peak-based detection (for irregular patterns)
+	peak_period = self._peak_period_detection(series, max_period)
+	
+	# Consensus-based period selection
+	periods = [autocorr_period, fft_period, peak_period]
+	period_weights = [0.4, 0.4, 0.2]  # Prefer autocorr and FFT methods
+	
+	# Weighted voting for period selection
+	period_scores = {}
+	for i, period in enumerate(periods):
+	if period is not None:
+	weight = period_weights[i]
+	if period in period_scores:
+	period_scores[period] += weight
+	else:
+	period_scores[period] = weight
+	
+	if period_scores:
+	detected_period = max(period_scores.keys(), key=lambda k: period_scores[k])
+	else:
+	# Fallback to common periods
+	detected_period = min(12, len(series) // 8)  # Default to monthly if unclear
+	
+	return max(2, detected_period)  # Ensure minimum period of 2
+	
+	def _autocorr_period_detection(self, series, max_period):
+	"""Detect period using autocorrelation function."""
+	from statsmodels.tsa.stattools import acf
+	
+	# Calculate autocorrelation
+	autocorr = acf(series.dropna(), nlags=max_period, missing='drop')
+	
+	# Find peaks in autocorrelation
+	from scipy.signal import find_peaks
+	peaks, properties = find_peaks(
+	autocorr[1:],  # Skip lag 0
+	height=0.1,    # Minimum correlation
+	distance=2     # Minimum distance between peaks
+	)
+	
+	if len(peaks) > 0:
+	# Return the lag with highest autocorrelation
+	best_peak = peaks[np.argmax(autocorr[peaks + 1])] + 1
+	return best_peak
+	
+	return None
+	
+	def _fft_period_detection(self, series, max_period):
+	"""Detect period using Fourier transform."""
+	from scipy.fft import fft, fftfreq
+	
+	# Compute FFT
+	fft_values = fft(series.dropna().values)
+	frequencies = fftfreq(len(fft_values))
+	
+	# Find dominant frequency (excluding DC component)
+	magnitudes = np.abs(fft_values[1:len(fft_values)//2])
+	dominant_freq_idx = np.argmax(magnitudes) + 1
+	
+	dominant_freq = frequencies[dominant_freq_idx]
+	
+	if dominant_freq > 0:
+	period = int(1 / dominant_freq)
+	if 2 <= period <= max_period:
+	return period
+	
+	return None
+	
+	def _peak_period_detection(self, series, max_period):
+	"""Detect period based on peak patterns."""
+	from scipy.signal import find_peaks
+	
+	# Find peaks in the series
+	peaks, _ = find_peaks(series.values, height=series.mean())
+	
+	if len(peaks) > 2:
+	# Calculate average distance between peaks
+	peak_distances = np.diff(peaks)
+	avg_distance = np.median(peak_distances)
+	
+	if 2 <= avg_distance <= max_period:
+	return int(avg_distance)
+	
+	return None
+	
+	def _select_model(self, series):
+	"""Automatically select decomposition model based on data characteristics."""
+	
+	# Test for multiplicative patterns
+	# If seasonal variation increases with trend level, use multiplicative
+	trend_estimate = series.rolling(window=max(4, self.period)).mean()
+	detrended = series - trend_estimate
+	
+	# Calculate seasonal variation at different trend levels
+	trend_quantiles = trend_estimate.quantile([0.25, 0.75])
+	
+	low_trend_mask = trend_estimate <= trend_quantiles[0.25]
+	high_trend_mask = trend_estimate >= trend_quantiles[0.75]
+	
+	low_trend_variation = detrended[low_trend_mask].std()
+	high_trend_variation = detrended[high_trend_mask].std()
+	
+	# If variation increases significantly with trend level, use multiplicative
+	if high_trend_variation > 1.5 * low_trend_variation:
+	return 'multiplicative'
+	else:
+	return 'additive'
+	
+	def _additive_decomposition(self, series):
+	"""Perform robust additive decomposition."""
+	
+	# Step 1: Estimate trend using centered moving average
+	if self.robust:
+	trend = self._robust_trend_estimation(series)
+	else:
+	trend = series.rolling(window=self.period, center=True).mean()
+	
+	# Step 2: Detrend the series
+	detrended = series - trend
+	
+	# Step 3: Estimate seasonal component
+	seasonal = self._estimate_seasonal_component(detrended, model='additive')
+	
+	# Step 4: Calculate residual
+	residual = series - trend - seasonal
+	
+	return {
+		'original': series,
+		'trend': trend,
+		'seasonal': seasonal,
+		'residual': residual,
+		'model': 'additive'
+	}
+	
+	def _multiplicative_decomposition(self, series):
+	"""Perform robust multiplicative decomposition."""
+	
+	# Ensure positive values for multiplicative model
+	min_val = series.min()
+	if min_val <= 0:
+	offset = abs(min_val) + 1
+	series_adj = series + offset
+	else:
+	series_adj = series
+	offset = 0
+	
+	# Step 1: Estimate trend
+	if self.robust:
+	trend = self._robust_trend_estimation(series_adj)
+	else:
+	trend = series_adj.rolling(window=self.period, center=True).mean()
+	
+	# Step 2: Detrend by division
+	detrended = series_adj / trend
+	
+	# Step 3: Estimate seasonal component
+	seasonal = self._estimate_seasonal_component(detrended, model='multiplicative')
+	
+	# Step 4: Calculate residual
+	residual = series_adj / (trend * seasonal)
+	
+	# Adjust back if offset was applied
+	if offset > 0:
+	trend = trend - offset
+	# Note: seasonal and residual remain as ratios
+	
+	return {
+		'original': series,
+		'trend': trend,
+		'seasonal': seasonal,
+		'residual': residual,
+		'model': 'multiplicative'
+	}
+	
+	def _robust_trend_estimation(self, series):
+	"""Robust trend estimation using iterative filtering."""
+	
+	# Use Henderson moving average for robust trend estimation
+	window = max(13, self.period)  # Ensure odd window size
+	if window % 2 == 0:
+	window += 1
+	
+	# Apply Henderson weights
+	henderson_weights = self._henderson_weights(window)
+	
+	# Convolve with Henderson weights
+	trend = np.convolve(series.values, henderson_weights, mode='same')
+	
+	# Handle boundary effects using local polynomial fitting
+	boundary_size = window // 2
+	
+	# Left boundary
+	for i in range(boundary_size):
+	local_data = series.iloc[:window].values
+	local_trend = np.polyfit(range(window), local_data, deg=2)
+	trend[i] = np.polyval(local_trend, i)
+	
+	# Right boundary
+	for i in range(len(series) - boundary_size, len(series)):
+	local_data = series.iloc[-window:].values
+	local_trend = np.polyfit(range(window), local_data, deg=2)
+	trend[i] = np.polyval(local_trend, window - (len(series) - i))
+	
+	return pd.Series(trend, index=series.index)
+	
+	def _henderson_weights(self, n):
+	"""Generate Henderson moving average weights."""
+	
+	# Henderson weights formula
+	m = (n - 1) // 2
+	weights = np.zeros(n)
+	
+	for j in range(-m, m + 1):
+	if abs(j) <= m:
+	numerator = 315 * ((m + 1)**4 - 5*(m + 1)**2*j**2 + 4*j**4)
+	denominator = 8 * (m + 1) * ((m + 1)**2 - 1) * (4*(m + 1)**2 - 1) * (4*(m + 1)**2 - 9)
+	weights[j + m] = numerator / denominator
+	
+	# Normalize weights
+	weights = weights / np.sum(weights)
+	
+	return weights
+	
+	def _estimate_seasonal_component(self, detrended_series, model='additive'):
+	"""Estimate seasonal component using robust averaging."""
+	
+	seasonal_averages = np.zeros(self.period)
+	
+	# Calculate seasonal averages for each period position
+	for i in range(self.period):
+	period_values = []
+	
+	# Collect all values at this seasonal position
+	for j in range(i, len(detrended_series), self.period):
+	if not pd.isna(detrended_series.iloc[j]):
+	period_values.append(detrended_series.iloc[j])
+	
+	if period_values:
+	if self.robust:
+	# Use median for robust estimation
+	seasonal_averages[i] = np.median(period_values)
+	else:
+	seasonal_averages[i] = np.mean(period_values)
+	
+	# Ensure seasonal component sums to zero (additive) or averages to 1 (multiplicative)
+	if model == 'additive':
+	seasonal_averages = seasonal_averages - np.mean(seasonal_averages)
+	else:  # multiplicative
+	seasonal_averages = seasonal_averages / np.mean(seasonal_averages)
+	
+	# Expand to full series length
+	seasonal_full = np.tile(seasonal_averages, len(detrended_series) // self.period + 1)
+	seasonal_full = seasonal_full[:len(detrended_series)]
+	
+	return pd.Series(seasonal_full, index=detrended_series.index)
+	
+	def _assess_decomposition_quality(self, original, decomposition):
+	"""Assess the quality of decomposition."""
+	
+	# Reconstruction error
+	if decomposition['model'] == 'additive':
+	reconstructed = (decomposition['trend'] + 
+	decomposition['seasonal']).dropna()
+	else:  # multiplicative
+	reconstructed = (decomposition['trend'] * 
+	decomposition['seasonal']).dropna()
+	
+	# Align indices for comparison
+	common_idx = original.index.intersection(reconstructed.index)
+	orig_aligned = original.loc[common_idx]
+	recon_aligned = reconstructed.loc[common_idx]
+	
+	# Calculate reconstruction metrics
+	mae = np.mean(np.abs(orig_aligned - recon_aligned))
+	rmse = np.sqrt(np.mean((orig_aligned - recon_aligned) ** 2))
+	mape = np.mean(np.abs((orig_aligned - recon_aligned) / orig_aligned)) * 100
+	
+	# R-squared for reconstruction quality
+	ss_res = np.sum((orig_aligned - recon_aligned) ** 2)
+	ss_tot = np.sum((orig_aligned - np.mean(orig_aligned)) ** 2)
+	r_squared = 1 - (ss_res / ss_tot)
+	
+	return {
+		'reconstruction_mae': mae,
+		'reconstruction_rmse': rmse,
+		'reconstruction_mape': mape,
+		'reconstruction_r2': r_squared,
+		'residual_autocorr': self._residual_autocorrelation(decomposition['residual'])
+	}
+	
+	def _residual_autocorrelation(self, residuals):
+	"""Check for remaining autocorrelation in residuals."""
+	from statsmodels.stats.diagnostic import acorr_ljungbox
+	
+	clean_residuals = residuals.dropna()
+	if len(clean_residuals) > 10:
+	lb_test = acorr_ljungbox(clean_residuals, lags=min(10, len(clean_residuals)//4))
+	return lb_test['lb_pvalue'].iloc[0]  # Return p-value for first lag
+	else:
+	return np.nan
+\end{lstlisting}
+
+\section{Advanced Decomposition Techniques}
+\textbf{Empirical Mode Decomposition (EMD) Enhancements:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/9.2%20Empirical%20Mode%20Decomposition%20(EMD)%20Enhancements.py
+	}
+\end{marginfigure}
+
+
+\begin{lstlisting}[style=mypython] def class AdvancedEMD:
+	"""
+	Advanced Empirical Mode Decomposition with ensemble methods 
+	and noise reduction techniques.
+	"""
+	
+	def __init__(self, method='eemd', n_ensembles=100, noise_std=0.2, max_imfs=None):
+	self.method = method  # 'emd', 'eemd', 'ceemdan', 'eawd'
+	self.n_ensembles = n_ensembles
+	self.noise_std = noise_std
+	self.max_imfs = max_imfs
+	
+	def decompose(self, data, sampling_rate=1.0):
+	"""
+	Perform advanced EMD decomposition using specified method.
+	"""
+	series = data if isinstance(data, np.ndarray) else data.values
+	
+	if self.method == 'emd':
+	return self._standard_emd(series)
+	elif self.method == 'eemd':
+	return self._ensemble_emd(series)
+	elif self.method == 'ceemdan':
+	return self._ceemdan(series)
+	elif self.method == 'eawd':
+	return self._empirical_adaptive_wavelet_decomposition(series, sampling_rate)
+	else:
+	raise ValueError(f"Unknown EMD method: {self.method}")
+	
+	def _ensemble_emd(self, series):
+	"""
+	Ensemble Empirical Mode Decomposition (EEMD) for noise reduction.
+	"""
+	
+	all_imfs = []
+	
+	# Generate ensemble of decompositions
+	for i in range(self.n_ensembles):
+	# Add white noise
+	noise = np.random.normal(0, self.noise_std * np.std(series), len(series))
+	noisy_series = series + noise
+	
+	# Perform standard EMD on noisy series
+	imfs = self._standard_emd(noisy_series)
+	all_imfs.append(imfs)
+	
+	# Average IMFs across ensemble
+	n_imfs = min(len(imf) for imf in all_imfs)
+	averaged_imfs = []
+	
+	for imf_idx in range(n_imfs):
+	imf_stack = np.array([imfs[imf_idx] for imfs in all_imfs])
+	averaged_imf = np.mean(imf_stack, axis=0)
+	averaged_imfs.append(averaged_imf)
+	
+	return averaged_imfs
+	
+	def _ceemdan(self, series):
+	"""
+	Complete Ensemble Empirical Mode Decomposition with Adaptive Noise (CEEMDAN).
+	"""
+	
+	imfs = []
+	residual = series.copy()
+	
+	for imf_idx in range(self.max_imfs or 10):
+	# Generate noise realizations
+	noise_realizations = []
+	for i in range(self.n_ensembles):
+	noise = np.random.normal(0, self.noise_std * np.std(series), len(series))
+	noise_realizations.append(noise)
+	
+	# Calculate modes from noise
+	if imf_idx == 0:
+	# First mode: add noise to signal
+	mode_sum = np.zeros(len(series))
+	for noise in noise_realizations:
+	noisy_signal = residual + noise
+	first_imf = self._extract_single_imf(noisy_signal)
+	mode_sum += first_imf
+	
+	current_imf = mode_sum / self.n_ensembles
+	else:
+	# Subsequent modes: add modes of noise
+	mode_sum = np.zeros(len(series))
+	for noise in noise_realizations:
+	noise_imfs = self._standard_emd(noise)
+	if len(noise_imfs) > imf_idx - 1:
+	mode_sum += noise_imfs[imf_idx - 1]
+	
+	noise_mode = mode_sum / self.n_ensembles
+	current_imf = self._extract_single_imf(residual + noise_mode)
+	
+	imfs.append(current_imf)
+	residual = residual - current_imf
+	
+	# Check stopping criteria
+	if self._stopping_criterion(residual):
+	break
+	
+	# Add final residual
+	imfs.append(residual)
+	
+	return imfs
+	
+	def _empirical_adaptive_wavelet_decomposition(self, series, sampling_rate):
+	"""
+	Empirical Adaptive Wavelet Decomposition (EAWD) combining EMD and EWT.
+	Based on recent research combining EMD strengths with wavelet precision.
+	"""
+	
+	# Step 1: Perform standard EMD to get IMFs
+	emd_imfs = self._standard_emd(series)
+	
+	# Step 2: Analyze spectral content of each IMF
+	imf_spectra = []
+	for imf in emd_imfs:
+	spectrum = np.abs(np.fft.fft(imf))
+	frequencies = np.fft.fftfreq(len(imf), d=1/sampling_rate)
+	imf_spectra.append((frequencies[:len(frequencies)//2], 
+	spectrum[:len(spectrum)//2]))
+	
+	# Step 3: Design adaptive filter bank based on IMF spectra
+	filter_bank = self._design_adaptive_filter_bank(imf_spectra, sampling_rate)
+	
+	# Step 4: Apply adaptive filters to original signal
+	adaptive_components = []
+	for filt in filter_bank:
+	filtered_component = self._apply_filter(series, filt, sampling_rate)
+	adaptive_components.append(filtered_component)
+	
+	return adaptive_components
+	
+	def _design_adaptive_filter_bank(self, imf_spectra, sampling_rate):
+	"""Design adaptive filter bank based on IMF spectral characteristics."""
+	
+	# Find frequency boundaries based on IMF spectral peaks
+	boundaries = []
+	
+	for freqs, spectrum in imf_spectra:
+	# Find dominant frequency in this IMF
+	peak_idx = np.argmax(spectrum)
+	peak_freq = freqs[peak_idx]
+	boundaries.append(peak_freq)
+	
+	# Sort boundaries and create filter specifications
+	boundaries = sorted(set(boundaries))
+	filter_specs = []
+	
+	for i in range(len(boundaries)):
+	if i == 0:
+	# Low-pass filter for first component
+	filter_specs.append({
+		'type': 'lowpass',
+		'cutoff': boundaries[i],
+		'order': 4
+	})
+	elif i == len(boundaries) - 1:
+	# High-pass filter for last component
+	filter_specs.append({
+		'type': 'highpass',
+		'cutoff': boundaries[i-1],
+		'order': 4
+	})
+	else:
+	# Band-pass filter for middle components
+	filter_specs.append({
+		'type': 'bandpass',
+		'low_cutoff': boundaries[i-1],
+		'high_cutoff': boundaries[i],
+		'order': 4
+	})
+	
+	return filter_specs
+	
+	def _apply_filter(self, signal, filter_spec, sampling_rate):
+	"""Apply digital filter based on specifications."""
+	from scipy.signal import butter, filtfilt
+	
+	nyquist = sampling_rate / 2
+	
+	if filter_spec['type'] == 'lowpass':
+	b, a = butter(filter_spec['order'], 
+	filter_spec['cutoff'] / nyquist, 
+	btype='low')
+	elif filter_spec['type'] == 'highpass':
+	b, a = butter(filter_spec['order'], 
+	filter_spec['cutoff'] / nyquist, 
+	btype='high')
+	elif filter_spec['type'] == 'bandpass':
+	b, a = butter(filter_spec['order'], 
+	[filter_spec['low_cutoff'] / nyquist,
+	filter_spec['high_cutoff'] / nyquist], 
+	btype='band')
+	
+	# Apply zero-phase filtering
+	filtered_signal = filtfilt(b, a, signal)
+	
+	return filtered_signal
+	
+	def _standard_emd(self, series):
+	"""Standard EMD implementation with sifting process."""
+	
+	imfs = []
+	residual = series.copy()
+	
+	for imf_count in range(self.max_imfs or 10):
+	# Extract single IMF through sifting
+	imf = self._extract_single_imf(residual)
+	
+	# Check if this is a valid IMF
+	if not self._is_valid_imf(imf):
+	break
+	
+	imfs.append(imf)
+	residual = residual - imf
+	
+	# Check stopping criteria
+	if self._stopping_criterion(residual):
+	break
+	
+	# Add final residual
+	imfs.append(residual)
+	
+	return imfs
+	
+	def _extract_single_imf(self, signal, max_iterations=1000):
+	"""Extract single IMF using sifting process."""
+	
+	h = signal.copy()
+	
+	for iteration in range(max_iterations):
+	# Find extrema
+	maxima_idx, minima_idx = self._find_extrema(h)
+	
+	# Check if we can continue
+	if len(maxima_idx) < 2 or len(minima_idx) < 2:
+	break
+	
+	# Create envelopes
+	upper_envelope = self._interpolate_envelope(maxima_idx, h[maxima_idx], len(h))
+	lower_envelope = self._interpolate_envelope(minima_idx, h[minima_idx], len(h))
+	
+	# Calculate mean envelope
+	mean_envelope = (upper_envelope + lower_envelope) / 2
+	
+	# Update h
+	h_new = h - mean_envelope
+	
+	# Check sifting stopping criterion
+	if self._sifting_stopping_criterion(h, h_new):
+	break
+	
+	h = h_new
+	
+	return h
+	
+	def _find_extrema(self, signal):
+	"""Find local maxima and minima in signal."""
+	from scipy.signal import find_peaks
+	
+	# Find maxima
+	maxima_idx, _ = find_peaks(signal)
+	
+	# Find minima (peaks of inverted signal)
+	minima_idx, _ = find_peaks(-signal)
+	
+	return maxima_idx, minima_idx
+	
+	def _interpolate_envelope(self, extrema_idx, extrema_values, signal_length):
+	"""Interpolate envelope using cubic splines."""
+	from scipy.interpolate import interp1d
+	
+	if len(extrema_idx) < 2:
+	return np.zeros(signal_length)
+	
+	# Add boundary points for better interpolation
+	extended_idx = np.concatenate([[0], extrema_idx, [signal_length - 1]])
+	extended_values = np.concatenate([[extrema_values[0]], extrema_values, [extrema_values[-1]]])
+	
+	# Create interpolation function
+	f = interp1d(extended_idx, extended_values, kind='cubic', 
+	bounds_error=False, fill_value='extrapolate')
+	
+	# Generate envelope
+	envelope = f(np.arange(signal_length))
+	
+	return envelope
+	
+	def _sifting_stopping_criterion(self, h_old, h_new, threshold=0.2):
+	"""Check sifting stopping criterion using standard deviation."""
+	
+	sd = np.sum((h_old - h_new) ** 2) / np.sum(h_old ** 2)
+	return sd < threshold
+	
+	def _is_valid_imf(self, imf, tolerance=1):
+	"""Check if extracted component is a valid IMF."""
+	
+	# Find extrema
+	maxima_idx, minima_idx = self._find_extrema(imf)
+	
+	# Count zero crossings
+	zero_crossings = np.sum(np.diff(np.signbit(imf)))
+	
+	# IMF criteria: number of extrema and zero crossings should differ by at most 1
+	total_extrema = len(maxima_idx) + len(minima_idx)
+	
+	return abs(total_extrema - zero_crossings) <= tolerance
+	
+	def _stopping_criterion(self, residual):
+	"""Check global stopping criterion for EMD."""
+	
+	# Stop if residual is monotonic
+	maxima_idx, minima_idx = self._find_extrema(residual)
+	
+	return len(maxima_idx) + len(minima_idx) < 3
+\end{lstlisting}
+
+\section{Wavelet-Based Decomposition}
+\textbf{Multi-Resolution Wavelet Analysis:}
+
+
+\begin{marginfigure}[-2cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/9.3%20Multi-Resolution%20Wavelet%20Analysis.py
+	}
+\end{marginfigure}
+
+
+
+\begin{lstlisting}[style=mypython] def class AdvancedWaveletDecomposition:
+	"""
+	Advanced wavelet-based decomposition with multiple wavelet families
+	and adaptive level selection.
+	"""
+	
+	def __init__(self, wavelet='db4', mode='symmetric', max_levels=None):
+	self.wavelet = wavelet
+	self.mode = mode
+	self.max_levels = max_levels
+	
+	def decompose(self, data, method='dwt'):
+	"""
+	Perform wavelet decomposition using specified method.
+	
+	Methods:
+	- 'dwt': Discrete Wavelet Transform
+	- 'cwt': Continuous Wavelet Transform  
+	- 'swt': Stationary Wavelet Transform
+	- 'wpt': Wavelet Packet Transform
+	"""
+	
+	series = data if isinstance(data, np.ndarray) else data.values
+	
+	if method == 'dwt':
+	return self._discrete_wavelet_transform(series)
+	elif method == 'cwt':
+	return self._continuous_wavelet_transform(series)
+	elif method == 'swt':
+	return self._stationary_wavelet_transform(series)
+	elif method == 'wpt':
+	return self._wavelet_packet_transform(series)
+	else:
+	raise ValueError(f"Unknown wavelet method: {method}")
+	
+	def _discrete_wavelet_transform(self, series):
+	"""Discrete Wavelet Transform with adaptive level selection."""
+	try:
+	import pywt
+	
+	# Determine optimal decomposition levels
+	if self.max_levels is None:
+	max_possible_levels = pywt.dwt_max_levels(len(series), self.wavelet)
+	optimal_levels = min(6, max_possible_levels)  # Practical limit
+	else:
+	optimal_levels = self.max_levels
+	
+	# Perform multi-level decomposition
+	coeffs = pywt.wavedec(series, self.wavelet, level=optimal_levels, mode=self.mode)
+	
+	# Reconstruct components
+	components = {}
+	
+	# Approximation coefficients (trend)
+	approx_coeffs = coeffs[0]
+	trend = pywt.upcoef('a', approx_coeffs, self.wavelet, level=optimal_levels, 
+	take=len(series), mode=self.mode)
+	components['trend'] = trend
+	
+	# Detail coefficients (different frequency bands)
+	details = []
+	for i, detail_coeffs in enumerate(coeffs[1:], 1):
+	detail = pywt.upcoef('d', detail_coeffs, self.wavelet, level=optimal_levels-i+1,
+	take=len(series), mode=self.mode)
+	details.append(detail)
+	components[f'detail_{i}'] = detail
+	
+	# Frequency analysis of components
+	frequency_bands = self._analyze_frequency_bands(details, len(series))
+	components['frequency_analysis'] = frequency_bands
+	
+	# Quality metrics
+	components['decomposition_quality'] = self._assess_wavelet_quality(
+	series, trend, details
+	)
+	
+	return components
+	
+	except ImportError:
+	raise ImportError("PyWavelets (pywt) is required for wavelet decomposition")
+	
+	def _continuous_wavelet_transform(self, series, scales=None):
+	"""Continuous Wavelet Transform for time-frequency analysis."""
+	try:
+	import pywt
+	
+	if scales is None:
+	# Generate scales for good frequency coverage
+	scales = np.logspace(0, 3, 50)  # Logarithmic scale distribution
+	
+	# Perform CWT
+	coefficients, frequencies = pywt.cwt(series, scales, self.wavelet)
+	
+	# Time-frequency representation
+	time_freq_analysis = {
+		'coefficients': coefficients,
+		'scales': scales,
+		'frequencies': frequencies,
+		'time_points': np.arange(len(series)),
+		'scalogram': np.abs(coefficients) ** 2  # Power scalogram
+	}
+	
+	# Extract dominant patterns at different scales
+	dominant_patterns = self._extract_dominant_patterns(coefficients, scales)
+	time_freq_analysis['dominant_patterns'] = dominant_patterns
+	
+	return time_freq_analysis
+	
+	except ImportError:
+	raise ImportError("PyWavelets (pywt) is required for wavelet decomposition")
+	
+	def _stationary_wavelet_transform(self, series):
+	"""Stationary Wavelet Transform (undecimated)."""
+	try:
+	import pywt
+	
+	# Determine levels
+	if self.max_levels is None:
+	max_possible_levels = pywt.swt_max_levels(len(series))
+	levels = min(6, max_possible_levels)
+	else:
+	levels = self.max_levels
+	
+	# Perform SWT
+	coeffs = pywt.swt(series, self.wavelet, level=levels, 
+	trim_approx=True, norm=True)
+	
+	# Reconstruct components
+	components = {}
+	
+	# Each level gives approximation and detail coefficients
+	for i, (approx, detail) in enumerate(coeffs):
+	components[f'approx_level_{i+1}'] = approx
+	components[f'detail_level_{i+1}'] = detail
+	
+	# Total approximation (trend)
+	components['trend'] = coeffs[-1][0]  # Final approximation
+	
+	# Quality assessment
+	components['decomposition_quality'] = self._assess_swt_quality(series, coeffs)
+	
+	return components
+	
+	except ImportError:
+	raise ImportError("PyWavelets (pywt) is required for wavelet decomposition")
+	
+	def _wavelet_packet_transform(self, series):
+	"""Wavelet Packet Transform for complete frequency analysis."""
+	try:
+	import pywt
+	
+	# Create wavelet packet tree
+	wp = pywt.WaveletPacket(data=series, wavelet=self.wavelet, mode=self.mode)
+	
+	# Determine optimal decomposition depth
+	if self.max_levels is None:
+	max_depth = min(6, int(np.log2(len(series))))
+	else:
+	max_depth = self.max_levels
+	
+	# Extract all nodes at maximum depth
+	leaf_nodes = []
+	node_names = []
+	
+	for node in wp.get_level(max_depth, 'natural'):
+	if node.data.size > 0:
+	leaf_nodes.append(node.data)
+	node_names.append(node.path)
+	
+	# Reconstruct full-length signals for each packet
+	components = {}
+	for i, (node_data, node_name) in enumerate(zip(leaf_nodes, node_names)):
+	# Reconstruct the packet to original length
+	temp_wp = pywt.WaveletPacket(data=None, wavelet=self.wavelet, mode=self.mode)
+	temp_wp[node_name] = node_data
+	reconstructed = temp_wp.reconstruct(update=False)
+	
+	# Trim or pad to original length
+	if len(reconstructed) > len(series):
+	reconstructed = reconstructed[:len(series)]
+	elif len(reconstructed) < len(series):
+	reconstructed = np.pad(reconstructed, (0, len(series) - len(reconstructed)))
+	
+	components[f'packet_{node_name}'] = reconstructed
+	
+	# Frequency analysis of packets
+	components['frequency_analysis'] = self._analyze_packet_frequencies(
+	leaf_nodes, node_names, len(series)
+	)
+	
+	return components
+	
+	except ImportError:
+	raise ImportError("PyWavelets (pywt) is required for wavelet decomposition")
+	
+	def _analyze_frequency_bands(self, details, signal_length):
+	"""Analyze frequency content of wavelet detail coefficients."""
+	
+	frequency_bands = {}
+	
+	for i, detail in enumerate(details):
+	# Calculate power spectral density
+	from scipy.signal import welch
+	
+	freqs, psd = welch(detail, nperseg=min(256, len(detail)//4))
+	
+	# Find dominant frequency
+	dominant_freq_idx = np.argmax(psd)
+	dominant_freq = freqs[dominant_freq_idx]
+	
+	# Calculate frequency band characteristics
+	total_power = np.trapz(psd, freqs)
+	
+	frequency_bands[f'detail_{i+1}'] = {
+		'dominant_frequency': dominant_freq,
+		'total_power': total_power,
+		'power_spectrum': (freqs, psd),
+		'relative_power': total_power / np.sum([np.trapz(*welch(d)) for d in details])
+	}
+	
+	return frequency_bands
+	
+	def _extract_dominant_patterns(self, coefficients, scales):
+	"""Extract dominant patterns from CWT coefficients."""
+	
+	patterns = {}
+	
+	# For each scale, find time points with highest energy
+	for i, scale in enumerate(scales):
+	coeff_row = coefficients[i, :]
+	power = np.abs(coeff_row) ** 2
+	
+	# Find peaks in power
+	from scipy.signal import find_peaks
+	peaks, properties = find_peaks(power, height=np.percentile(power, 75))
+	
+	patterns[f'scale_{scale:.2f}'] = {
+		'peak_times': peaks,
+		'peak_powers': power[peaks],
+		'mean_power': np.mean(power),
+		'power_std': np.std(power)
+	}
+	
+	return patterns
+	
+	def _assess_wavelet_quality(self, original, trend, details):
+	"""Assess quality of wavelet decomposition."""
+	
+	# Reconstruction error
+	reconstructed = trend + np.sum(details, axis=0)
+	mse = np.mean((original - reconstructed) ** 2)
+	
+	# Energy conservation
+	original_energy = np.sum(original ** 2)
+	reconstructed_energy = np.sum(reconstructed ** 2)
+	energy_ratio = reconstructed_energy / original_energy
+	
+	# Component analysis
+	trend_energy = np.sum(trend ** 2) / original_energy
+	detail_energies = [np.sum(detail ** 2) / original_energy for detail in details]
+	
+	return {
+		'reconstruction_mse': mse,
+		'energy_conservation_ratio': energy_ratio,
+		'trend_energy_ratio': trend_energy,
+		'detail_energy_ratios': detail_energies,
+		'total_components': len(details) + 1
+	}
+	
+	def _assess_swt_quality(self, original, coeffs):
+	"""Assess quality of stationary wavelet transform."""
+	
+	# Reconstruct from final approximation and all details
+	try:
+	import pywt
+	reconstructed = pywt.iswt(coeffs, self.wavelet)
+	
+	# Quality metrics
+	mse = np.mean((original - reconstructed) ** 2)
+	correlation = np.corrcoef(original, reconstructed)[0, 1]
+	
+	return {
+		'reconstruction_mse': mse,
+		'reconstruction_correlation': correlation,
+		'decomposition_levels': len(coeffs)
+	}
+	
+	except:
+	return {'reconstruction_mse': np.nan, 'reconstruction_correlation': np.nan}
+	
+	def _analyze_packet_frequencies(self, leaf_nodes, node_names, signal_length):
+	"""Analyze frequency content of wavelet packets."""
+	
+	packet_analysis = {}
+	
+	for node_data, node_name in zip(leaf_nodes, node_names):
+	if len(node_data) > 4:  # Minimum length for analysis
+	# Calculate power spectrum
+	from scipy.signal import welch
+	
+	freqs, psd = welch(node_data, nperseg=min(64, len(node_data)//2))
+	
+	packet_analysis[node_name] = {
+		'dominant_frequency': freqs[np.argmax(psd)],
+		'total_power': np.trapz(psd, freqs),
+		'bandwidth': freqs[-1] - freqs[0],
+		'packet_length': len(node_data)
+	}
+	
+	return packet_analysis
+\end{lstlisting}
+
+
+\section{Filtering and Noise Reduction}
+\textbf{Adaptive Digital Filtering:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/9.4%20Adaptive%20Digital%20Filtering.py
+	}
+\end{marginfigure}
+
+
+\begin{lstlisting}[style=mypython] def class AdaptiveSignalFilter:
+	"""
+	Advanced signal filtering with adaptive algorithms and noise reduction.
+	"""
+	
+	def __init__(self, filter_type='adaptive', adaptation_method='lms'):
+	self.filter_type = filter_type
+	self.adaptation_method = adaptation_method  # 'lms', 'rls', 'kalman'
+	
+	def filter_signal(self, signal, reference_signal=None, **kwargs):
+	"""
+	Apply adaptive filtering based on selected method.
+	"""
+	
+	if self.filter_type == 'adaptive':
+	return self._adaptive_filter(signal, reference_signal, **kwargs)
+	elif self.filter_type == 'wiener':
+	return self._wiener_filter(signal, **kwargs)
+	elif self.filter_type == 'kalman':
+	return self._kalman_filter(signal, **kwargs)
+	elif self.filter_type == 'median_hybrid':
+	return self._median_hybrid_filter(signal, **kwargs)
+	else:
+	raise ValueError(f"Unknown filter type: {self.filter_type}")
+	
+	def _adaptive_filter(self, signal, reference_signal, filter_length=32, step_size=0.01):
+	"""
+	Adaptive filtering using LMS or RLS algorithms.
+	"""
+	
+	if reference_signal is None:
+	# Create reference signal from delayed version
+	reference_signal = np.roll(signal, 1)
+	reference_signal[0] = signal[0]
+	
+	if self.adaptation_method == 'lms':
+	return self._lms_adaptive_filter(signal, reference_signal, filter_length, step_size)
+	elif self.adaptation_method == 'rls':
+	return self._rls_adaptive_filter(signal, reference_signal, filter_length)
+	else:
+	raise ValueError(f"Unknown adaptation method: {self.adaptation_method}")
+	
+	def _lms_adaptive_filter(self, signal, reference_signal, filter_length, step_size):
+	"""Least Mean Squares adaptive filter."""
+	
+	n_samples = len(signal)
+	
+	# Initialize filter weights
+	weights = np.zeros(filter_length)
+	
+	# Output signals
+	filtered_signal = np.zeros(n_samples)
+	error_signal = np.zeros(n_samples)
+	
+	# Create input buffer
+	input_buffer = np.zeros(filter_length)
+	
+	for n in range(n_samples):
+	# Update input buffer
+	input_buffer[1:] = input_buffer[:-1]
+	input_buffer[0] = reference_signal[n] if n < len(reference_signal) else 0
+	
+	# Filter output
+	y_n = np.dot(weights, input_buffer)
+	filtered_signal[n] = y_n
+	
+	# Error calculation
+	error = signal[n] - y_n
+	error_signal[n] = error
+	
+	# Weight update (LMS algorithm)
+	weights += step_size * error * input_buffer
+	
+	return {
+		'filtered_signal': filtered_signal,
+		'error_signal': error_signal,
+		'final_weights': weights,
+		'filter_convergence': self._assess_convergence(error_signal)
+	}
+	
+	def _rls_adaptive_filter(self, signal, reference_signal, filter_length, 
+	forgetting_factor=0.99, regularization=1e-4):
+	"""Recursive Least Squares adaptive filter."""
+	
+	n_samples = len(signal)
+	
+	# Initialize
+	weights = np.zeros(filter_length)
+	P = np.eye(filter_length) / regularization  # Inverse correlation matrix
+	
+	filtered_signal = np.zeros(n_samples)
+	error_signal = np.zeros(n_samples)
+	input_buffer = np.zeros(filter_length)
+	
+	for n in range(n_samples):
+	# Update input buffer
+	input_buffer[1:] = input_buffer[:-1]
+	input_buffer[0] = reference_signal[n] if n < len(reference_signal) else 0
+	
+	# Filter output
+	y_n = np.dot(weights, input_buffer)
+	filtered_signal[n] = y_n
+	
+	# Error calculation
+	error = signal[n] - y_n
+	error_signal[n] = error
+	
+	# RLS weight update
+	pi_n = np.dot(P, input_buffer)
+	k_n = pi_n / (forgetting_factor + np.dot(input_buffer, pi_n))
+	
+	weights += k_n * error
+	P = (P - np.outer(k_n, pi_n)) / forgetting_factor
+	
+	return {
+		'filtered_signal': filtered_signal,
+		'error_signal': error_signal,
+		'final_weights': weights,
+		'filter_convergence': self._assess_convergence(error_signal)
+	}
+	
+	def _wiener_filter(self, signal, noise_variance=None, signal_variance=None):
+	"""Wiener filtering for optimal noise reduction."""
+	
+	if noise_variance is None:
+	# Estimate noise variance from high-frequency components
+	from scipy.signal import butter, filtfilt
+	b, a = butter(4, 0.1, btype='high')
+	high_freq = filtfilt(b, a, signal)
+	noise_variance = np.var(high_freq)
+	
+	if signal_variance is None:
+	signal_variance = np.var(signal)
+	
+	# Compute power spectral density
+	from scipy.signal import welch
+	freqs, psd = welch(signal, nperseg=min(256, len(signal)//4))
+	
+	# Wiener filter transfer function
+	signal_psd = psd - noise_variance  # Estimate signal PSD
+	signal_psd = np.maximum(signal_psd, 0.1 * noise_variance)  # Avoid negative values
+	
+	wiener_response = signal_psd / (signal_psd + noise_variance)
+	
+	# Apply filter in frequency domain
+	signal_fft = np.fft.fft(signal)
+	freqs_full = np.fft.fftfreq(len(signal))
+	
+	# Interpolate Wiener response to full frequency grid
+	wiener_full = np.interp(np.abs(freqs_full[:len(freqs_full)//2]), 
+	freqs, wiener_response)
+	
+	# Create symmetric response for negative frequencies
+	wiener_symmetric = np.concatenate([wiener_full, wiener_full[::-1]])
+	if len(wiener_symmetric) > len(signal_fft):
+	wiener_symmetric = wiener_symmetric[:len(signal_fft)]
+	
+	# Apply filter
+	filtered_fft = signal_fft * wiener_symmetric
+	filtered_signal = np.real(np.fft.ifft(filtered_fft))
+	
+	return {
+		'filtered_signal': filtered_signal,
+		'wiener_response': wiener_response,
+		'noise_variance_estimate': noise_variance,
+		'frequencies': freqs
+	}
+	
+	def _kalman_filter(self, signal, process_noise=1e-5, measurement_noise=1e-2):
+	"""Kalman filtering for time series smoothing."""
+	
+	n_samples = len(signal)
+	
+	# State space model: x(k) = x(k-1) + w(k), y(k) = x(k) + v(k)
+	# Initialize
+	x_hat = np.zeros(n_samples)  # State estimate
+	P = np.ones(n_samples)       # Error covariance
+	
+	x_hat[0] = signal[0]
+	P[0] = 1.0
+	
+	# Kalman filtering
+	for k in range(1, n_samples):
+	# Prediction step
+	x_hat_minus = x_hat[k-1]  # Predicted state
+	P_minus = P[k-1] + process_noise  # Predicted error covariance
+	
+	# Update step
+	K = P_minus / (P_minus + measurement_noise)  # Kalman gain
+	x_hat[k] = x_hat_minus + K * (signal[k] - x_hat_minus)
+	P[k] = (1 - K) * P_minus
+	
+	return {
+		'filtered_signal': x_hat,
+		'error_covariance': P,
+		'process_noise': process_noise,
+		'measurement_noise': measurement_noise
+	}
+	
+	def _median_hybrid_filter(self, signal, window_size=5, alpha=0.3):
+	"""Hybrid median-exponential smoothing filter."""
+	
+	# Apply median filter for spike removal
+	from scipy.signal import medfilt
+	median_filtered = medfilt(signal, kernel_size=window_size)
+	
+	# Apply exponential smoothing
+	exp_smoothed = np.zeros_like(signal)
+	exp_smoothed[0] = median_filtered[0]
+	
+	for i in range(1, len(signal)):
+	exp_smoothed[i] = alpha * median_filtered[i] + (1 - alpha) * exp_smoothed[i-1]
+	
+	return {
+		'filtered_signal': exp_smoothed,
+		'median_component': median_filtered,
+		'window_size': window_size,
+		'smoothing_factor': alpha
+	}
+	
+	def _assess_convergence(self, error_signal, window_size=50):
+	"""Assess filter convergence based on error signal."""
+	
+	if len(error_signal) < window_size * 2:
+	return {'converged': False, 'convergence_point': None}
+	
+	# Calculate moving variance of error
+	error_variance = pd.Series(error_signal).rolling(window=window_size).var()
+	
+	# Find convergence point (where variance stabilizes)
+	variance_diff = error_variance.diff().abs()
+	stable_threshold = 0.1 * error_variance.std()
+	
+	stable_points = variance_diff < stable_threshold
+	
+	if stable_points.sum() > window_size:
+	convergence_point = stable_points.idxmax()
+	converged = True
+	else:
+	convergence_point = None
+	converged = False
+	
+	return {
+		'converged': converged,
+		'convergence_point': convergence_point,
+		'final_error_variance': error_variance.iloc[-1] if len(error_variance) > 0 else np.nan,
+		'convergence_rate': self._calculate_convergence_rate(error_signal)
+	}
+	
+	def _calculate_convergence_rate(self, error_signal):
+	"""Calculate exponential convergence rate."""
+	
+	# Fit exponential decay to absolute error
+	abs_error = np.abs(error_signal)
+	
+	if len(abs_error) < 10:
+	return np.nan
+	
+	# Use logarithmic fitting for exponential decay
+	log_error = np.log(abs_error + 1e-10)  # Avoid log(0)
+	time_indices = np.arange(len(log_error))
+	
+	try:
+	# Linear fit in log space
+	slope, intercept = np.polyfit(time_indices, log_error, 1)
+	convergence_rate = -slope  # Negative slope indicates decay
+	except:
+	convergence_rate = np.nan
+	
+	return convergence_rate
+\end{lstlisting}
+
+\par This comprehensive decomposition and signal processing framework provides:
+
+\begin{enumerate}
+	\item \textbf{Enhanced Classical Methods:} Robust trend estimation with automatic model selection
+
+\item \textbf{Advanced EMD:} Multiple EMD variants including EEMD, CEEMDAN, and EAWD
+
+\item \textbf{Sophisticated Wavelets:} Multi-resolution analysis with various transform types
+
+\item \textbf{Adaptive Filtering:} Real-time signal processing with convergence assessment
+
+\end{enumerate}
+\par The framework enables practitioners to systematically decompose complex time series into interpretable components while maintaining signal integrity and providing quality metrics for validation. Each method includes automatic parameter selection and quality assessment, making it suitable for both exploratory analysis and production deployment.

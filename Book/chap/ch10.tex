@@ -1,0 +1,834 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{Time Series Cross-Validation Techniques}
+\par Cross-validation for time series requires specialized approaches that preserve temporal ordering and prevent data leakage from future observations. This chapter presents comprehensive validation strategies from basic walk-forward methods to advanced nested validation schemes.
+
+\section{Temporal Cross-Validation Fundamentals}
+\subsection{Time Series Validation Challenges}
+\textbf{Temporal Dependencies:} Unlike independent samples in traditional cross-validation, time series observations are correlated with their temporal neighbors, violating the independence assumption.
+
+\textbf{Look-Ahead Bias:} Standard k-fold validation can use future observations to predict past values, creating unrealistic performance estimates.
+
+\textbf{Non-Stationarity:} Changing statistical properties over time mean that model performance can vary significantly across different time periods.
+
+\textbf{Seasonal Effects:} Validation must account for recurring patterns to provide realistic performance estimates.
+
+\subsection{Core Validation Principles}
+\textbf{Temporal Ordering Preservation:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/10.1%20Temporal%20Ordering%20Preservation.py
+		}
+\end{marginfigure}
+
+
+
+\begin{lstlisting}[style=mypython]
+class TemporalValidationBase:
+"""
+Base class for temporal validation strategies ensuring proper time ordering.
+"""
+
+def __init__(self, test_size=None, gap=0, max_train_size=None):
+self.test_size = test_size
+self.gap = gap  # Gap between train and test to prevent leakage
+self.max_train_size = max_train_size
+
+def validate_temporal_ordering(self, train_indices, test_indices):
+"""Ensure temporal ordering is preserved."""
+
+if len(train_indices) == 0 or len(test_indices) == 0:
+return True
+
+max_train_idx = max(train_indices)
+min_test_idx = min(test_indices)
+
+# Account for gap
+return max_train_idx + self.gap < min_test_idx
+
+def create_gap(self, train_end, test_start, total_length):
+"""Create appropriate gap between train and test sets."""
+
+if self.gap == 0:
+return train_end, test_start
+
+# Adjust indices to create gap
+adjusted_train_end = min(train_end, test_start - self.gap)
+adjusted_test_start = max(test_start, train_end + self.gap)
+
+# Ensure we don't exceed bounds
+adjusted_train_end = max(0, min(adjusted_train_end, total_length))
+adjusted_test_start = max(0, min(adjusted_test_start, total_length))
+
+return adjusted_train_end, adjusted_test_start
+
+\end{lstlisting}
+
+\section{Walk-Forward Validation Methods}
+\textbf{Basic Walk-Forward Cross-Validation:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/10.2%20Basic%20Walk-Forward%20Cross-Validation.py	
+	}
+\end{marginfigure}
+
+
+
+
+\begin{lstlisting}[style=mypython]
+class WalkForwardValidator(TemporalValidationBase):
+"""
+Walk-forward validation with expanding or sliding window options.
+"""
+
+def __init__(self, n_splits=5, test_size=1, gap=0, max_train_size=None, 
+expanding_window=True):
+super().__init__(test_size, gap, max_train_size)
+self.n_splits = n_splits
+self.expanding_window = expanding_window
+
+def split(self, X, y=None, groups=None):
+"""Generate walk-forward splits."""
+
+n_samples = len(X)
+
+# Calculate split parameters
+if isinstance(self.test_size, float):
+test_size = int(n_samples * self.test_size)
+else:
+test_size = self.test_size
+
+# Determine starting position for first test set
+if self.expanding_window:
+min_train_size = max(1, n_samples // (self.n_splits + 1))
+else:
+# For sliding window, ensure consistent train size
+if self.max_train_size:
+min_train_size = self.max_train_size
+else:
+min_train_size = max(1, (n_samples - self.n_splits * test_size) // 2)
+
+splits = []
+
+for split_idx in range(self.n_splits):
+# Calculate test set boundaries
+test_start = min_train_size + split_idx * test_size
+test_end = min(test_start + test_size, n_samples)
+
+if test_end <= test_start:
+break  # No more valid splits
+
+# Calculate train set boundaries
+if self.expanding_window:
+train_start = 0
+train_end = test_start
+else:  # sliding window
+if self.max_train_size:
+train_start = max(0, test_start - self.max_train_size)
+else:
+train_start = max(0, test_start - min_train_size)
+train_end = test_start
+
+# Apply gap
+train_end, test_start = self.create_gap(train_end, test_start, n_samples)
+
+# Validate split
+if train_end > train_start and test_end > test_start:
+train_indices = np.arange(train_start, train_end)
+test_indices = np.arange(test_start, test_end)
+
+if self.validate_temporal_ordering(train_indices, test_indices):
+splits.append((train_indices, test_indices))
+
+return splits
+
+def get_n_splits(self, X=None, y=None, groups=None):
+"""Return number of splits."""
+return self.n_splits
+\end{lstlisting}
+
+\textbf{Blocked Time Series Cross-Validation:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/10.2%20Blocked%20Time%20Series%20Cross-Validation.py
+	}
+\end{marginfigure}
+
+
+
+
+\begin{lstlisting}[style=mypython]
+class BlockedTimeSeriesCV(TemporalValidationBase):
+"""
+Blocked cross-validation with margins to prevent data leakage.
+"""
+
+def __init__(self, n_splits=5, test_size=0.2, train_size=0.6, gap=0.1):
+self.n_splits = n_splits
+self.test_size = test_size
+self.train_size = train_size
+self.gap = gap
+
+def split(self, X, y=None, groups=None):
+"""Generate blocked splits with margins."""
+
+n_samples = len(X)
+splits = []
+
+for i in range(self.n_splits):
+# Calculate block boundaries as proportions
+block_size = 1.0 / self.n_splits
+block_start = i * block_size
+
+# Train set
+train_start = int(block_start * n_samples)
+train_end = int((block_start + self.train_size * block_size) * n_samples)
+
+# Gap
+gap_end = int((block_start + (self.train_size + self.gap) * block_size) * n_samples)
+
+# Test set
+test_start = gap_end
+test_end = int((block_start + (self.train_size + self.gap + self.test_size) * block_size) * n_samples)
+
+# Ensure boundaries are within valid range
+train_start = max(0, min(train_start, n_samples))
+train_end = max(train_start, min(train_end, n_samples))
+test_start = max(train_end, min(test_start, n_samples))
+test_end = max(test_start, min(test_end, n_samples))
+
+if train_end > train_start and test_end > test_start:
+train_indices = np.arange(train_start, train_end)
+test_indices = np.arange(test_start, test_end)
+splits.append((train_indices, test_indices))
+
+return splits
+
+def get_n_splits(self, X=None, y=None, groups=None):
+return self.n_splits
+\end{lstlisting}
+\textbf{Nested Cross-Validation for Time Series:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/10.2%20Nested%20Cross-Validation%20for%20Time%20Series.py
+	}
+\end{marginfigure}
+
+
+
+\begin{lstlisting}[style=mypython]
+class NestedTimeSeriesCV:
+"""
+Nested cross-validation for hyperparameter tuning and model selection
+while preserving temporal ordering.
+"""
+
+def __init__(self, outer_cv=None, inner_cv=None, scoring='neg_mean_squared_error'):
+self.outer_cv = outer_cv or WalkForwardValidator(n_splits=5, expanding_window=True)
+self.inner_cv = inner_cv or WalkForwardValidator(n_splits=3, expanding_window=True)
+self.scoring = scoring
+
+def validate(self, estimator, X, y, param_grid=None):
+"""
+Perform nested cross-validation for unbiased performance estimation.
+"""
+from sklearn.model_selection import GridSearchCV
+from sklearn.metrics import get_scorer
+
+scorer = get_scorer(self.scoring)
+
+outer_scores = []
+best_params_per_fold = []
+feature_importance_per_fold = []
+
+# Outer cross-validation loop
+for fold_idx, (outer_train_idx, outer_test_idx) in enumerate(self.outer_cv.split(X)):
+X_outer_train = X.iloc[outer_train_idx] if hasattr(X, 'iloc') else X[outer_train_idx]
+y_outer_train = y.iloc[outer_train_idx] if hasattr(y, 'iloc') else y[outer_train_idx]
+X_outer_test = X.iloc[outer_test_idx] if hasattr(X, 'iloc') else X[outer_test_idx]
+y_outer_test = y.iloc[outer_test_idx] if hasattr(y, 'iloc') else y[outer_test_idx]
+
+if param_grid:
+# Inner cross-validation for hyperparameter tuning
+grid_search = GridSearchCV(
+estimator=estimator,
+param_grid=param_grid,
+cv=self.inner_cv,
+scoring=self.scoring,
+n_jobs=-1
+)
+
+grid_search.fit(X_outer_train, y_outer_train)
+best_estimator = grid_search.best_estimator_
+best_params = grid_search.best_params_
+
+else:
+# No hyperparameter tuning
+best_estimator = estimator.fit(X_outer_train, y_outer_train)
+best_params = {}
+
+# Evaluate on outer test set
+y_pred = best_estimator.predict(X_outer_test)
+fold_score = scorer._score_func(y_outer_test, y_pred)
+
+outer_scores.append(fold_score)
+best_params_per_fold.append(best_params)
+
+# Extract feature importance if available
+if hasattr(best_estimator, 'feature_importances_'):
+feature_importance_per_fold.append(best_estimator.feature_importances_)
+elif hasattr(best_estimator, 'coef_'):
+feature_importance_per_fold.append(np.abs(best_estimator.coef_))
+
+return {
+	'outer_scores': outer_scores,
+	'mean_score': np.mean(outer_scores),
+	'std_score': np.std(outer_scores),
+	'best_params_per_fold': best_params_per_fold,
+	'feature_importances': feature_importance_per_fold
+}
+	
+\end{lstlisting}
+
+\section{Advanced Validation Strategies}
+\textbf{Multi-Step Ahead Validation:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/10.3%20Multi-Step%20Ahead%20Validation.py
+	}
+\end{marginfigure}
+
+
+
+\begin{lstlisting}[style=mypython]
+class MultiStepAheadValidator:
+"""
+Validation for multi-step ahead forecasting with different horizons.
+"""
+
+def __init__(self, forecast_horizons=[1, 3, 7, 14], cv_strategy='expanding'):
+self.forecast_horizons = forecast_horizons
+self.cv_strategy = cv_strategy
+
+def validate_forecaster(self, forecaster, X, y, n_splits=5):
+"""
+Validate multi-step ahead forecasting performance.
+"""
+
+results = {}
+
+for horizon in self.forecast_horizons:
+horizon_results = self._validate_single_horizon(
+forecaster, X, y, horizon, n_splits
+)
+results[f'horizon_{horizon}'] = horizon_results
+
+# Aggregate results across horizons
+results['summary'] = self._summarize_multi_horizon_results(results)
+
+return results
+
+def _validate_single_horizon(self, forecaster, X, y, horizon, n_splits):
+"""Validate forecasting for a specific horizon."""
+
+n_samples = len(X)
+fold_scores = []
+fold_predictions = []
+
+# Create validation splits
+if self.cv_strategy == 'expanding':
+base_cv = WalkForwardValidator(n_splits=n_splits, expanding_window=True)
+else:
+base_cv = WalkForwardValidator(n_splits=n_splits, expanding_window=False)
+
+for train_idx, test_idx in base_cv.split(X):
+# Adjust test indices for multi-step ahead prediction
+adjusted_test_idx = test_idx[test_idx + horizon < n_samples]
+
+if len(adjusted_test_idx) == 0:
+continue
+
+X_train = X.iloc[train_idx] if hasattr(X, 'iloc') else X[train_idx]
+y_train = y.iloc[train_idx] if hasattr(y, 'iloc') else y[train_idx]
+
+# Train forecaster
+forecaster.fit(X_train, y_train)
+
+# Multi-step ahead predictions
+fold_preds = []
+fold_actuals = []
+
+for test_point in adjusted_test_idx:
+# Use data up to test_point for prediction
+X_context = X.iloc[:test_point+1] if hasattr(X, 'iloc') else X[:test_point+1]
+
+# Predict horizon steps ahead
+pred = forecaster.predict(X_context, steps=horizon)
+actual = y.iloc[test_point + horizon] if hasattr(y, 'iloc') else y[test_point + horizon]
+
+fold_preds.append(pred[-1] if isinstance(pred, (list, np.ndarray)) else pred)
+fold_actuals.append(actual)
+
+if fold_preds:
+fold_score = self._calculate_forecast_metrics(fold_actuals, fold_preds)
+fold_scores.append(fold_score)
+fold_predictions.append((fold_actuals, fold_preds))
+
+# Aggregate fold results
+if fold_scores:
+aggregated_scores = {}
+for metric in fold_scores[0].keys():
+aggregated_scores[f'{metric}_mean'] = np.mean([score[metric] for score in fold_scores])
+aggregated_scores[f'{metric}_std'] = np.std([score[metric] for score in fold_scores])
+else:
+aggregated_scores = {}
+
+return {
+	'scores': aggregated_scores,
+	'fold_predictions': fold_predictions,
+	'n_folds': len(fold_scores)
+}
+
+def _calculate_forecast_metrics(self, y_true, y_pred):
+"""Calculate comprehensive forecasting metrics."""
+
+y_true = np.array(y_true)
+y_pred = np.array(y_pred)
+
+# Basic error metrics  
+mae = np.mean(np.abs(y_true - y_pred))
+mse = np.mean((y_true - y_pred) ** 2)
+rmse = np.sqrt(mse)
+
+# Percentage errors
+mape = np.mean(np.abs((y_true - y_pred) / (y_true + 1e-8))) * 100
+smape = np.mean(2 * np.abs(y_true - y_pred) / (np.abs(y_true) + np.abs(y_pred) + 1e-8)) * 100
+
+# Directional accuracy
+direction_accuracy = np.mean(np.sign(np.diff(y_true)) == np.sign(np.diff(y_pred))) if len(y_true) > 1 else np.nan
+
+return {
+	'mae': mae,
+	'mse': mse,
+	'rmse': rmse,
+	'mape': mape,
+	'smape': smape,
+	'direction_accuracy': direction_accuracy
+}
+
+def _summarize_multi_horizon_results(self, results):
+"""Summarize results across all forecast horizons."""
+
+horizon_keys = [k for k in results.keys() if k.startswith('horizon_')]
+
+summary = {}
+
+# Average performance across horizons
+metrics = ['mae_mean', 'rmse_mean', 'mape_mean', 'direction_accuracy_mean']
+
+for metric in metrics:
+metric_values = []
+for horizon_key in horizon_keys:
+if metric in results[horizon_key]['scores']:
+metric_values.append(results[horizon_key]['scores'][metric])
+
+if metric_values:
+summary[f'avg_{metric}'] = np.mean(metric_values)
+summary[f'std_{metric}'] = np.std(metric_values)
+
+# Horizon-specific best performance
+for metric in ['mae_mean', 'rmse_mean', 'mape_mean']:
+best_horizon = None
+best_value = float('inf')
+
+for horizon_key in horizon_keys:
+if metric in results[horizon_key]['scores']:
+value = results[horizon_key]['scores'][metric]
+if value < best_value:
+best_value = value
+best_horizon = horizon_key
+
+summary[f'best_{metric}_horizon'] = best_horizon
+summary[f'best_{metric}_value'] = best_value
+
+return summary
+	
+\end{lstlisting}
+\textbf{Combinatorial Purged Cross-Validation:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/10.3%20Combinatorial%20Purged%20Cross-Validation.py
+	}
+\end{marginfigure}
+
+
+
+\begin{lstlisting}[style=mypython]
+class CombinatorialPurgedCV:
+"""
+Combinatorial purged cross-validation for financial time series 
+to address overlapping samples and serial correlation.
+"""
+
+def __init__(self, n_splits=6, n_test_splits=2, purge_length=0, embargo_length=0):
+self.n_splits = n_splits
+self.n_test_splits = n_test_splits  # Number of splits used for testing
+self.purge_length = purge_length    # Observations to purge around test set
+self.embargo_length = embargo_length # Forward-looking embargo
+
+def split(self, X, y=None, pred_times=None, eval_times=None):
+"""
+Generate combinatorial purged splits.
+
+pred_times: Time when prediction is made
+eval_times: Time when outcome is evaluated
+"""
+
+n_samples = len(X)
+
+if pred_times is None:
+pred_times = X.index if hasattr(X, 'index') else np.arange(n_samples)
+if eval_times is None:
+eval_times = pred_times
+
+# Create base splits
+split_size = n_samples // self.n_splits
+base_splits = []
+
+for i in range(self.n_splits):
+start_idx = i * split_size
+end_idx = min((i + 1) * split_size, n_samples)
+base_splits.append(np.arange(start_idx, end_idx))
+
+# Generate all combinations of test splits
+from itertools import combinations
+
+test_combinations = list(combinations(range(self.n_splits), self.n_test_splits))
+
+for test_split_indices in test_combinations:
+# Combine test splits
+test_indices = np.concatenate([base_splits[i] for i in test_split_indices])
+
+# Remaining splits form potential training set
+train_split_indices = [i for i in range(self.n_splits) if i not in test_split_indices]
+potential_train_indices = np.concatenate([base_splits[i] for i in train_split_indices])
+
+# Apply purging and embargo
+train_indices = self._apply_purging_embargo(
+potential_train_indices, test_indices, pred_times, eval_times
+)
+
+if len(train_indices) > 0:
+yield train_indices, test_indices
+
+def _apply_purging_embargo(self, train_indices, test_indices, pred_times, eval_times):
+"""Apply purging and embargo to prevent data leakage."""
+
+# Convert indices to times if needed
+if hasattr(pred_times, 'iloc'):
+test_pred_times = pred_times.iloc[test_indices]
+test_eval_times = eval_times.iloc[test_indices]
+train_pred_times = pred_times.iloc[train_indices]
+train_eval_times = eval_times.iloc[train_indices]
+else:
+test_pred_times = pred_times[test_indices]
+test_eval_times = eval_times[test_indices]
+train_pred_times = pred_times[train_indices]
+train_eval_times = eval_times[train_indices]
+
+# Find overlapping observations
+purged_indices = []
+
+for train_idx, train_idx_orig in enumerate(train_indices):
+train_pred_time = train_pred_times.iloc[train_idx] if hasattr(train_pred_times, 'iloc') else train_pred_times[train_idx]
+train_eval_time = train_eval_times.iloc[train_idx] if hasattr(train_eval_times, 'iloc') else train_eval_times[train_idx]
+
+# Check for overlaps with test set
+overlaps = False
+
+for test_pred_time, test_eval_time in zip(test_pred_times, test_eval_times):
+# Purging condition: training eval time overlaps with test period
+if (train_eval_time >= test_pred_time - pd.Timedelta(seconds=self.purge_length) and
+train_eval_time <= test_eval_time + pd.Timedelta(seconds=self.purge_length)):
+overlaps = True
+break
+
+# Embargo condition: training prediction is too close to test prediction
+if (train_pred_time >= test_pred_time - pd.Timedelta(seconds=self.embargo_length) and
+train_pred_time <= test_pred_time):
+overlaps = True
+break
+
+if not overlaps:
+purged_indices.append(train_idx_orig)
+
+return np.array(purged_indices)
+
+def get_n_splits(self, X=None, y=None, groups=None):
+"""Calculate number of possible combinations."""
+from math import comb
+return comb(self.n_splits, self.n_test_splits)
+
+\end{lstlisting}
+
+\section{Validation Diagnostics and Metrics}
+\textbf{Cross-Validation Diagnostics:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/10.4%20Cross-Validation%20Diagnostics.py
+	}
+\end{marginfigure}
+
+
+
+\begin{lstlisting}[style=mypython]
+class TimeSeriesCVDiagnostics:
+"""
+Comprehensive diagnostics for time series cross-validation.
+"""
+
+def __init__(self):
+self.results = {}
+
+def diagnose_cv_strategy(self, cv_strategy, X, y, model_class, **model_params):
+"""
+Comprehensive diagnosis of cross-validation strategy effectiveness.
+"""
+
+diagnostics = {
+	'temporal_consistency': self._check_temporal_consistency(cv_strategy, X),
+	'data_leakage': self._detect_data_leakage(cv_strategy, X, y),
+	'performance_stability': self._assess_performance_stability(cv_strategy, X, y, model_class, **model_params),
+	'fold_characteristics': self._analyze_fold_characteristics(cv_strategy, X, y),
+	'coverage_analysis': self._analyze_temporal_coverage(cv_strategy, X)
+}
+
+return diagnostics
+
+def _check_temporal_consistency(self, cv_strategy, X):
+"""Check if CV strategy maintains temporal ordering."""
+
+consistency_issues = []
+
+for fold_idx, (train_idx, test_idx) in enumerate(cv_strategy.split(X)):
+# Check basic temporal ordering
+if len(train_idx) > 0 and len(test_idx) > 0:
+max_train = max(train_idx)
+min_test = min(test_idx)
+
+if max_train >= min_test:
+consistency_issues.append({
+	'fold': fold_idx,
+	'issue': 'temporal_ordering_violation',
+	'max_train_idx': max_train,
+	'min_test_idx': min_test
+})
+
+# Check for gaps in training data
+if len(train_idx) > 1:
+train_gaps = np.diff(np.sort(train_idx))
+large_gaps = train_gaps[train_gaps > 1]
+
+if len(large_gaps) > 0:
+consistency_issues.append({
+	'fold': fold_idx,
+	'issue': 'training_data_gaps',
+	'gap_sizes': large_gaps.tolist()
+})
+
+return {
+	'is_consistent': len(consistency_issues) == 0,
+	'issues': consistency_issues
+}
+
+def _detect_data_leakage(self, cv_strategy, X, y):
+"""Detect potential data leakage in CV strategy."""
+
+leakage_tests = []
+
+# Test 1: Future information in training
+for fold_idx, (train_idx, test_idx) in enumerate(cv_strategy.split(X)):
+future_in_train = np.intersect1d(train_idx, test_idx)
+
+if len(future_in_train) > 0:
+leakage_tests.append({
+	'fold': fold_idx,
+	'test': 'overlapping_indices',
+	'severity': 'high',
+	'description': f'Found {len(future_in_train)} overlapping indices'
+})
+
+# Test 2: Statistical independence test
+if hasattr(X, 'values'):
+X_values = X.values
+else:
+X_values = X
+
+independence_scores = []
+
+for fold_idx, (train_idx, test_idx) in enumerate(cv_strategy.split(X)):
+if len(train_idx) > 10 and len(test_idx) > 10:
+# Sample correlation test
+train_sample = X_values[train_idx[-10:]]  # Last 10 training samples
+test_sample = X_values[test_idx[:10]]     # First 10 test samples
+
+if train_sample.ndim == 1:
+correlation = np.corrcoef(train_sample, test_sample)[0, 1]
+else:
+# For multivariate data, use mean correlation
+correlations = []
+for col in range(train_sample.shape[1]):
+corr = np.corrcoef(train_sample[:, col], test_sample[:, col])[0, 1]
+if not np.isnan(corr):
+correlations.append(abs(corr))
+correlation = np.mean(correlations) if correlations else 0
+
+independence_scores.append(abs(correlation))
+
+avg_correlation = np.mean(independence_scores) if independence_scores else 0
+
+if avg_correlation > 0.3:  # Threshold for concerning correlation
+leakage_tests.append({
+	'test': 'temporal_correlation',
+	'severity': 'medium',
+	'avg_correlation': avg_correlation,
+	'description': f'High correlation ({avg_correlation:.3f}) between train/test boundaries'
+})
+
+return {
+	'has_leakage': len(leakage_tests) > 0,
+	'tests': leakage_tests
+}
+
+def _assess_performance_stability(self, cv_strategy, X, y, model_class, **model_params):
+"""Assess stability of performance across folds."""
+
+fold_scores = []
+fold_predictions = []
+
+for train_idx, test_idx in cv_strategy.split(X):
+X_train = X.iloc[train_idx] if hasattr(X, 'iloc') else X[train_idx]
+y_train = y.iloc[train_idx] if hasattr(y, 'iloc') else y[train_idx]
+X_test = X.iloc[test_idx] if hasattr(X, 'iloc') else X[test_idx]
+y_test = y.iloc[test_idx] if hasattr(y, 'iloc') else y[test_idx]
+
+# Train model
+model = model_class(**model_params)
+model.fit(X_train, y_train)
+
+# Predict and score
+y_pred = model.predict(X_test)
+
+# Calculate multiple metrics
+mae = np.mean(np.abs(y_test - y_pred))
+mse = np.mean((y_test - y_pred) ** 2)
+
+fold_scores.append({'mae': mae, 'mse': mse})
+fold_predictions.append((y_test, y_pred))
+
+# Analyze score stability
+mae_scores = [score['mae'] for score in fold_scores]
+mse_scores = [score['mse'] for score in fold_scores]
+
+mae_cv = np.std(mae_scores) / np.mean(mae_scores) if np.mean(mae_scores) > 0 else np.inf
+mse_cv = np.std(mse_scores) / np.mean(mse_scores) if np.mean(mse_scores) > 0 else np.inf
+
+return {
+	'fold_scores': fold_scores,
+	'mae_stability': {
+		'mean': np.mean(mae_scores),
+		'std': np.std(mae_scores),
+		'cv': mae_cv
+	},
+	'mse_stability': {
+		'mean': np.mean(mse_scores),
+		'std': np.std(mse_scores),
+		'cv': mse_cv
+	},
+	'is_stable': mae_cv < 0.5 and mse_cv < 0.5  # Reasonable stability threshold
+}
+
+def _analyze_fold_characteristics(self, cv_strategy, X, y):
+"""Analyze characteristics of each fold."""
+
+fold_stats = []
+
+for fold_idx, (train_idx, test_idx) in enumerate(cv_strategy.split(X)):
+train_size = len(train_idx)
+test_size = len(test_idx)
+
+# Training set statistics
+y_train = y.iloc[train_idx] if hasattr(y, 'iloc') else y[train_idx]
+train_mean = np.mean(y_train)
+train_std = np.std(y_train)
+
+# Test set statistics
+y_test = y.iloc[test_idx] if hasattr(y, 'iloc') else y[test_idx]
+test_mean = np.mean(y_test)
+test_std = np.std(y_test)
+
+# Distribution similarity
+from scipy.stats import ks_2samp
+ks_stat, ks_p_value = ks_2samp(y_train, y_test)
+
+fold_stats.append({
+	'fold': fold_idx,
+	'train_size': train_size,
+	'test_size': test_size,
+	'train_mean': train_mean,
+	'train_std': train_std,
+	'test_mean': test_mean,
+	'test_std': test_std,
+	'ks_statistic': ks_stat,
+	'ks_p_value': ks_p_value,
+	'distribution_similar': ks_p_value > 0.05
+})
+
+return fold_stats
+
+def _analyze_temporal_coverage(self, cv_strategy, X):
+"""Analyze temporal coverage of CV strategy."""
+
+n_samples = len(X)
+coverage_matrix = np.zeros((n_samples, 2))  # 0: train, 1: test
+
+for train_idx, test_idx in cv_strategy.split(X):
+coverage_matrix[train_idx, 0] += 1
+coverage_matrix[test_idx, 1] += 1
+
+# Calculate coverage statistics
+train_coverage = coverage_matrix[:, 0]
+test_coverage = coverage_matrix[:, 1]
+
+return {
+	'train_coverage_mean': np.mean(train_coverage),
+	'train_coverage_std': np.std(train_coverage),
+	'test_coverage_mean': np.mean(test_coverage),
+	'test_coverage_std': np.std(test_coverage),
+	'uncovered_samples': np.sum((train_coverage + test_coverage) == 0),
+	'coverage_matrix': coverage_matrix
+}
+\end{lstlisting}
+
+\par This comprehensive cross-validation framework provides:
+
+\begin{enumerate}
+	\item \textbf{Temporal Preservation:} Maintains proper time ordering and prevents look-ahead bias
+
+\item \textbf{Advanced Strategies:} Multiple validation approaches from walk-forward to combinatorial purged CV
+
+\item \textbf{Multi-Step Validation:} Specialized techniques for forecasting validation
+
+\item \textbf{Diagnostic Tools:} Comprehensive validation strategy assessment
+\end{enumerate}
+
+\par The framework enables practitioners to select appropriate validation strategies based on their specific time series characteristics and modeling objectives, while providing robust diagnostics to ensure validation reliability.

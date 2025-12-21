@@ -1,0 +1,581 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% IMPROVED KAOBOOK TEMPLATE
+% LaTeX Template - Enhanced Version
+% Based on kaobook v1.3 with Modern Improvements
+% Improvements by: Assistant AI
+% Date: August 2024
+%
+% Original kaobook template from:
+% https://www.LaTeXTemplates.com
+% https://github.com/fmarotta/kaobook
+%
+% Key Improvements:
+% - Modern typography with microtype and Source Serif Pro
+% - Enhanced accessibility features
+% - Improved code syntax highlighting with minted
+% - Better bibliography and citation management
+% - Optimized structure for time series data analysis
+% - Professional color scheme and layout
+%
+% License: CC0 1.0 Universal
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%----------------------------------------------------------------------------------------
+% DOCUMENT CONFIGURATION
+%----------------------------------------------------------------------------------------
+
+\documentclass[
+    a4paper, % Page size
+    fontsize=11pt, % Increased from 10pt for better readability
+    twoside=true, % Use different layouts for even and odd pages
+    open=right, % Force new chapters to start on right pages
+    chapterentrydots=true, % Add dots in table of contents
+    numbers=noenddot, % No dots after chapter numbers
+    bibliography=totoc, % Include bibliography in table of contents
+    index=totoc, % Include index in table of contents
+]{kaobook}
+
+%----------------------------------------------------------------------------------------
+% MODERN TYPOGRAPHY AND FONTS
+%----------------------------------------------------------------------------------------
+
+% Enable professional micro-typography
+\usepackage[
+    protrusion=true,
+    expansion=true,
+    tracking=true,
+    kerning=true,
+    spacing=true
+]{microtype}
+
+% Modern font selection
+\ifxetexorluatex
+    \usepackage{fontspec}
+    \usepackage{unicode-math}
+    
+    % Use Source Serif Pro for main text (modern, readable)
+    \setmainfont{Source Serif Pro}[
+        UprightFont = *-Regular,
+        BoldFont = *-Bold,
+        ItalicFont = *-Italic,
+        BoldItalicFont = *-BoldItalic,
+        Numbers = OldStyle,
+        Ligatures = TeX
+    ]
+    
+    % Use Source Sans Pro for headers and captions
+    \setsansfont{Source Sans Pro}[
+        UprightFont = *-Regular,
+        BoldFont = *-Bold,
+        ItalicFont = *-Italic,
+        BoldItalicFont = *-BoldItalic
+    ]
+    
+    % Use Source Code Pro for monospace text
+    \setmonofont{Source Code Pro}[
+        UprightFont = *-Regular,
+        BoldFont = *-Bold,
+        Scale = 0.9
+    ]
+    
+    % Modern math fonts
+    \setmathfont{Libertinus Math}
+    
+    \usepackage{polyglossia}
+    \setmainlanguage{english}
+\else
+    % For pdfTeX users
+    \usepackage[T1]{fontenc}
+    \usepackage[utf8]{inputenc}
+    \usepackage[english]{babel}
+    
+    % Alternative modern fonts for pdfTeX
+    \usepackage{libertinus-otf} % Alternative to Source Serif Pro
+    \usepackage[scale=0.9]{sourcecodepro} % Monospace font
+\fi
+
+% Enhanced quotation marks
+\usepackage[english=british]{csquotes}
+
+% Better line spacing for readability
+\usepackage{setspace}
+\setstretch{1.1} % Slightly increased line spacing
+
+%----------------------------------------------------------------------------------------
+% ACCESSIBILITY IMPROVEMENTS
+%----------------------------------------------------------------------------------------
+
+% Enhanced accessibility support
+\usepackage[
+    pdfa,
+    colorlinks=true,
+    linkcolor=darkblue,
+    urlcolor=darkblue,
+    citecolor=darkgreen,
+    filecolor=darkred,
+    pdfpagemode=UseOutlines,
+    bookmarks=true,
+    bookmarksnumbered=true,
+    pdfstartview=FitH,
+    pdfauthor={Subham Kumar},
+    pdftitle={Data Preparation: Foundations and Modern Practice},
+    pdfsubject={Time Series Data Preprocessing},
+    pdfkeywords={time series, data preparation, preprocessing, machine learning}
+]{hyperref}
+
+% Alternative text support for figures
+\usepackage{pdfcomment}
+
+% Color definitions with better contrast
+\usepackage{xcolor}
+\definecolor{darkblue}{RGB}{0,51,102}
+\definecolor{darkgreen}{RGB}{0,102,51}
+\definecolor{darkred}{RGB}{153,0,0}
+\definecolor{lightgray}{RGB}{245,245,245}
+\definecolor{codebg}{RGB}{248,249,250}
+
+%----------------------------------------------------------------------------------------
+% ENHANCED BIBLIOGRAPHY MANAGEMENT
+%----------------------------------------------------------------------------------------
+
+\usepackage{kaobiblio}
+\addbibresource{references.bib}
+
+% Modern citation style
+\ExecuteBibliographyOptions{
+    style=authoryear,
+    natbib=true,
+    backend=biber,
+    hyperref=true,
+    backref=true,
+    maxbibnames=99,
+    maxcitenames=2,
+    uniquelist=false,
+    isbn=false,
+    doi=true,
+    url=true
+}
+
+%----------------------------------------------------------------------------------------
+% IMPROVED CODE HIGHLIGHTING
+%----------------------------------------------------------------------------------------
+
+% Use minted for superior syntax highlighting
+\usepackage[cache=false]{minted}
+\usemintedstyle{github}
+
+% Enhanced code environment settings
+\setminted{
+    bgcolor=codebg,
+    fontsize=\small,
+    linenos=true,
+    numbersep=5pt,
+    gobble=4,
+    frame=lines,
+    framesep=2mm,
+    breaklines=true,
+    breakanywhere=true,
+    python3=true
+}
+
+% Custom code environments for different languages
+\newminted{python}{bgcolor=codebg,fontsize=\small,linenos=true}
+\newminted{r}{bgcolor=codebg,fontsize=\small,linenos=true}
+\newminted{sql}{bgcolor=codebg,fontsize=\small,linenos=true}
+\newminted{bash}{bgcolor=codebg,fontsize=\small,linenos=true}
+
+% Inline code styling
+\newmintinline{python}{bgcolor=lightgray}
+\newmintinline{r}{bgcolor=lightgray}
+
+%----------------------------------------------------------------------------------------
+% ENHANCED MATHEMATICAL ENVIRONMENTS
+%----------------------------------------------------------------------------------------
+
+\usepackage[framed=true]{kaotheorems}
+
+% Custom theorem styles for time series analysis
+\newtheorem{assumption}{Assumption}[chapter]
+\newtheorem{property}{Property}[chapter]
+\newtheorem{algorithm}{Algorithm}[chapter]
+
+% Enhanced equation numbering and referencing
+\usepackage{amsmath,amssymb,amsfonts}
+\numberwithin{equation}{chapter}
+
+%----------------------------------------------------------------------------------------
+% IMPROVED FIGURES AND TABLES
+%----------------------------------------------------------------------------------------
+
+% Enhanced figure and table captions
+\usepackage{caption}
+\usepackage{subcaption}
+
+\captionsetup{
+    font=small,
+    labelfont=bf,
+    textfont=it,
+    format=hang,
+    justification=justified,
+    singlelinecheck=false,
+    skip=10pt
+}
+
+% Better table formatting
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{multirow}
+
+% Enhanced graphics support
+\usepackage{graphicx}
+\graphicspath{{images/}{figures/}{plots/}}
+
+%----------------------------------------------------------------------------------------
+% SPECIALIZED PACKAGES FOR TIME SERIES CONTENT
+%----------------------------------------------------------------------------------------
+
+% Mathematical notation for time series
+\usepackage{bm} % Bold math symbols
+\usepackage{mathrsfs} % Script fonts
+\usepackage{dsfont} % Double-struck fonts
+
+% Custom commands for time series notation
+\newcommand{\ts}[1]{\{#1_t\}} % Time series notation
+\newcommand{\E}{\mathbb{E}} % Expected value
+\newcommand{\Var}{\text{Var}} % Variance
+\newcommand{\Cov}{\text{Cov}} % Covariance
+\newcommand{\AR}{\text{AR}} % Autoregressive
+\newcommand{\MA}{\text{MA}} % Moving average
+\newcommand{\ARIMA}{\text{ARIMA}} % ARIMA model
+\newcommand{\ACF}{\text{ACF}} % Autocorrelation function
+\newcommand{\PACF}{\text{PACF}} % Partial autocorrelation function
+
+%----------------------------------------------------------------------------------------
+% ENHANCED NAVIGATION AND REFERENCES
+%----------------------------------------------------------------------------------------
+
+\usepackage{kaorefs}
+
+% Improved cross-referencing
+\usepackage{cleveref}
+\crefname{chapter}{Chapter}{Chapters}
+\crefname{section}{Section}{Sections}
+\crefname{figure}{Figure}{Figures}
+\crefname{table}{Table}{Tables}
+\crefname{equation}{Equation}{Equations}
+
+%----------------------------------------------------------------------------------------
+% ADDITIONAL UTILITIES
+%----------------------------------------------------------------------------------------
+
+% Enhanced glossary and nomenclature
+\usepackage[acronym,toc]{glossaries}
+\makeglossaries
+
+% QR codes for digital references
+\usepackage{qrcode}
+
+% Better page layout control
+\usepackage{afterpage}
+\usepackage{placeins}
+
+% Index generation
+\makeindex[columns=3, title=Index, intoc]
+
+% Professional header and footer
+\usepackage{scrlayer-scrpage}
+
+%----------------------------------------------------------------------------------------
+% CUSTOM ENVIRONMENTS FOR TIME SERIES ANALYSIS
+%----------------------------------------------------------------------------------------
+
+% Data preprocessing checklist environment
+\newenvironment{checklist}[1][Data Processing Checklist]{%
+    \begin{tcolorbox}[
+        colback=lightgray,
+        colframe=darkblue,
+        title=#1,
+        fonttitle=\bfseries
+    ]
+    \begin{itemize}
+}{%
+    \end{itemize}
+    \end{tcolorbox}
+}
+
+% Warning/caution boxes
+\newtcolorbox{warning}{
+    colback=red!5!white,
+    colframe=red!75!black,
+    title=Warning,
+    fonttitle=\bfseries
+}
+
+\newtcolorbox{tip}{
+    colback=green!5!white,
+    colframe=green!75!black,
+    title=Tip,
+    fonttitle=\bfseries
+}
+
+%----------------------------------------------------------------------------------------
+% DOCUMENT METADATA
+%----------------------------------------------------------------------------------------
+
+\titlehead{Professional Time Series Analysis}
+\subject{Data Science \& Machine Learning}
+
+\title[Data Preparation: Foundations and Modern Practice]{
+    Data Preparation: \\
+    {\normalfont\texttt{Foundations and Modern Practice}}
+}
+\subtitle{A Comprehensive Guide to Professional Time Series Data Preprocessing}
+
+\author[S Kumar]{
+    Subham Kumar\thanks{Time Series Analysis Specialist \& \LaTeX\ Enthusiast}
+}
+
+\date{\today}
+\publishers{Advanced Analytics Publications}
+
+%----------------------------------------------------------------------------------------
+% DOCUMENT BEGIN
+%----------------------------------------------------------------------------------------
+
+\begin{document}
+
+%----------------------------------------------------------------------------------------
+% FRONT MATTER
+%----------------------------------------------------------------------------------------
+
+\frontmatter
+
+%----------------------------------------------------------------------------------------
+% COPYRIGHT AND PUBLICATION INFO
+%----------------------------------------------------------------------------------------
+
+\makeatletter
+\uppertitleback{\@titlehead}
+
+\lowertitleback{
+    \textbf{About This Book}\\
+    This comprehensive guide covers modern approaches to time series data preparation, 
+    combining theoretical foundations with practical implementation techniques. 
+    The book is designed for data scientists, analysts, and researchers working 
+    with temporal data.
+
+    \medskip
+
+    \textbf{Technical Information}\\
+    This document was typeset using the enhanced kaobook class with modern 
+    typography improvements including Source Serif Pro fonts, professional 
+    micro-typography, and accessibility enhancements.
+
+    \medskip
+
+    \textbf{License and Usage}\\
+    \cczero\ This work is released under Creative Commons CC0 1.0 Universal license.
+    To view a copy of this license, visit: \\
+    \url{http://creativecommons.org/publicdomain/zero/1.0/}
+
+    \medskip
+
+    \textbf{Digital Resources}\\
+    Supplementary code, datasets, and resources are available at:\\
+    \qrcode[height=1cm]{https://github.com/your-repo/time-series-guide}
+    
+    \medskip
+    
+    \textbf{Publisher Information}\\
+    First Edition published in \the\year\ by \@publishers
+}
+\makeatother
+
+%----------------------------------------------------------------------------------------
+% DEDICATION
+%----------------------------------------------------------------------------------------
+
+\dedication{
+    \textit{To all data scientists who believe that clean data is the foundation 
+    of meaningful insights, and to the open-source community that makes 
+    knowledge sharing possible.}
+    \\[2ex]
+    \flushright --- The Author
+}
+
+%----------------------------------------------------------------------------------------
+% TITLE PAGE OUTPUT
+%----------------------------------------------------------------------------------------
+
+\maketitle
+
+%----------------------------------------------------------------------------------------
+% PREFACE
+%----------------------------------------------------------------------------------------
+
+\chapter*{Preface}
+\addcontentsline{toc}{chapter}{Preface}
+
+In the rapidly evolving field of data science, the quality of insights we derive 
+depends fundamentally on the quality of our data preparation processes. This book 
+presents a comprehensive approach to time series data preprocessing, combining 
+theoretical rigor with practical applicability.
+
+The methodologies presented here reflect current best practices in the field, 
+incorporating techniques from statistical analysis, machine learning, and 
+domain-specific expertise. Each chapter builds upon previous concepts while 
+providing standalone reference material for practitioners.
+
+\begin{tip}
+This enhanced template includes modern typography, improved code highlighting, 
+and accessibility features not found in the original kaobook template.
+\end{tip}
+
+%----------------------------------------------------------------------------------------
+% TABLE OF CONTENTS
+%----------------------------------------------------------------------------------------
+
+\begingroup
+\setlength{\textheight}{230\hscale}
+\etocstandarddisplaystyle
+\etocstandardlines
+\tableofcontents
+\listoffigures
+\listoftables
+\endgroup
+
+%----------------------------------------------------------------------------------------
+% MAIN CONTENT
+%----------------------------------------------------------------------------------------
+
+\mainmatter
+\setchapterstyle{kao}
+
+% Part I: Foundations
+\pagelayout{wide}
+\addpart{\textbf{Part I} \\ FOUNDATIONS}
+\pagelayout{margin}
+
+\input{chapters/01-introduction}
+\input{chapters/02-fundamentals}
+\input{chapters/03-data-structures}
+
+% Part II: Core Preprocessing Techniques  
+\pagelayout{wide}
+\addpart{\textbf{Part II} \\ CORE PREPROCESSING TECHNIQUES}
+\pagelayout{margin}
+
+\input{chapters/04-data-cleaning}
+\input{chapters/05-missing-data}
+\input{chapters/06-outlier-detection}
+
+% Part III: Advanced Transformation Methods
+\pagelayout{wide}
+\addpart{\textbf{Part III} \\ ADVANCED TRANSFORMATION METHODS}
+\pagelayout{margin}
+
+\input{chapters/07-feature-engineering}
+\input{chapters/08-scaling-normalization}
+\input{chapters/09-temporal-features}
+
+% Part IV: Validation and Evaluation
+\pagelayout{wide}
+\addpart{\textbf{Part IV} \\ VALIDATION AND EVALUATION}
+\pagelayout{margin}
+
+\input{chapters/10-cross-validation}
+\input{chapters/11-performance-metrics}
+\input{chapters/12-statistical-tests}
+
+% Part V: Advanced Forecasting Techniques
+\pagelayout{wide}
+\addpart{\textbf{Part V} \\ ADVANCED FORECASTING TECHNIQUES}
+\pagelayout{margin}
+
+\input{chapters/13-arima-modeling}
+\input{chapters/14-machine-learning}
+\input{chapters/15-deep-learning}
+
+% Additional Chapters
+\input{chapters/16-case-studies}
+\input{chapters/17-best-practices}
+\input{chapters/18-tools-libraries}
+\input{chapters/19-performance-optimization}
+\input{chapters/20-future-directions}
+
+%----------------------------------------------------------------------------------------
+% APPENDICES
+%----------------------------------------------------------------------------------------
+
+\appendix
+\pagelayout{wide}
+\addpart{Appendices}
+\pagelayout{margin}
+
+\input{appendices/a-mathematical-notation}
+\input{appendices/b-code-examples}
+\input{appendices/c-datasets}
+\input{appendices/d-software-installation}
+\input{appendices/e-additional-resources}
+\input{appendices/f-troubleshooting}
+
+%----------------------------------------------------------------------------------------
+% BACK MATTER
+%----------------------------------------------------------------------------------------
+
+\backmatter
+\setchapterstyle{plain}
+
+%----------------------------------------------------------------------------------------
+% BIBLIOGRAPHY
+%----------------------------------------------------------------------------------------
+
+\defbibnote{bibnote}{
+    The following references include seminal works in time series analysis, 
+    contemporary research papers, and practical implementation guides. 
+    Digital versions are linked where available.
+}
+
+\printbibliography[
+    heading=bibintoc, 
+    title=References, 
+    prenote=bibnote
+]
+
+%----------------------------------------------------------------------------------------
+% NOMENCLATURE
+%----------------------------------------------------------------------------------------
+
+\nomenclature{$\{X_t\}$}{Time series sequence}
+\nomenclature{$\mu$}{Mean of the process}
+\nomenclature{$\sigma^2$}{Variance of the process}
+\nomenclature{$\rho_k$}{Autocorrelation at lag $k$}
+\nomenclature{$\phi_k$}{Partial autocorrelation at lag $k$}
+\nomenclature{$\nabla$}{Differencing operator}
+\nomenclature{$B$}{Backshift operator}
+
+\renewcommand{\nomname}{Mathematical Notation}
+\renewcommand{\nompreamble}{
+    The following symbols and notation are used throughout this book. 
+    Familiarity with these conventions will aid in understanding the 
+    mathematical derivations and implementations.
+}
+
+\printnomenclature
+
+%----------------------------------------------------------------------------------------
+% GLOSSARY
+%----------------------------------------------------------------------------------------
+
+\printglossary[title=Terminology, toctitle=Terminology]
+
+%----------------------------------------------------------------------------------------
+% INDEX
+%----------------------------------------------------------------------------------------
+
+\printindex
+
+%----------------------------------------------------------------------------------------
+
+\end{document}

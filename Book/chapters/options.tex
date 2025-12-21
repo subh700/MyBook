@@ -1,0 +1,176 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{Data Acquisition and Storage Architecture}
+\labch{options}
+
+\section{Modern Data Sources and Characteristics}
+\label{sec:sources}
+\par Modern data sources have evolved with digital transformation, generating vast amounts of structured, unstructured, and semi-structured data. Key examples include:
+\subsection{Source Classification Framework}
+\par 
+\textbf{Operational Systems:}
+\begin{itemize}
+	\item  \textbf{OLTP Databases:} Transactional systems generating timestamped events (orders, payments, user actions)
+	\item  \textbf{ERP Systems:} Business process data with complex temporal relationships (inventory levels, production schedules)
+	\item  \textbf{CRM Platforms:} Customer interaction histories with irregular timing patterns
+\end{itemize}
+
+\textbf{Sensor Networks:}
+\begin{itemize}
+	\item  \textbf{IoT Devices:} Distributed sensors with varying reliability and sampling rates
+	\item  \textbf{Industrial Control Systems:} High-frequency measurements from manufacturing equipment
+	\item  \textbf{Environmental Monitoring:} Weather stations, air quality sensors with seasonal patterns
+\end{itemize}
+
+\textbf{Market Data Feeds:}
+\begin{itemize}
+	\item  \textbf{Financial Exchanges:} Tick-by-tick price and volume data with microsecond precision
+	\item  \textbf{Alternative Data:} Social media sentiment, satellite imagery, web scraping results
+	\item  \textbf{Economic Indicators:} Government statistics with monthly/quarterly release cycles
+\end{itemize}
+
+\subsection{Data Velocity Patterns}
+\textbf{Batch Arrival:} Traditional business systems often generate data in scheduled batches:
+\begin{itemize}
+	\item End-of-day transaction summaries
+	\item Monthly financial reports
+	\item Quarterly business metrics
+\end{itemize}
+\textbf{Streaming Arrival:} Modern systems produce continuous data streams:
+\begin{itemize}
+	\item Real-time sensor readings
+	\item Live transaction feeds
+	\item Social media interactions
+\end{itemize}
+\textbf{Burst Patterns:} Some sources exhibit irregular high-volume periods:
+\begin{itemize}
+	\item Trading during market volatility
+	\item Social media during major events
+	\item IoT sensors during system failures
+\end{itemize}
+
+\section{Storage Architecture Patterns}
+\subsection{Time Series Databases (TSDB)}
+\textbf{Specialized TSDB Solutions:}
+\begin{itemize}
+	\item  \textbf{InfluxDB:} Optimized for high write throughput and time-based queries
+	\item  \textbf{TimescaleDB:} PostgreSQL extension providing time series optimizations
+	\item  \textbf{Prometheus:} Monitoring-focused with powerful query language for operational metrics
+\end{itemize}
+\textbf{Key TSDB Features:}
+\begin{itemize}
+	\item  \textbf{Compression:} Specialized algorithms for temporal data achieve 10-20x compression ratios
+	\item  \textbf{Downsampling:} Automatic aggregation of high-frequency data for long-term storage
+	\item  \textbf{Retention Policies:} Automated data lifecycle management based on age and importance
+\end{itemize}
+\subsection{Data Lake Architectures}
+\textbf{Layered Storage Approach:}
+\begin{itemize}
+	\item \textbf{Raw Layer:} Immutable storage of original data in native formats
+	\item \textbf{Processed Layer:} Cleaned and standardized data ready for analysis
+	\item \textbf{Curated Layer:} Business-ready datasets with applied domain logic
+\end{itemize}
+\textbf{File Format Optimization:}
+\begin{itemize}
+	\item \textbf{Parquet:} Columnar storage with excellent compression for analytical workloads
+	\item \textbf{Delta Lake:} ACID transactions and time travel capabilities for data versioning
+	\item \textbf{Apache Iceberg:} Schema evolution support for changing data structures
+\end{itemize}
+\subsection{Hybrid Architectures}
+\textbf{Lambda Architecture:} Combines batch and streaming processing paths:
+\begin{itemize}
+	\item \textbf{Batch Layer:} Comprehensive processing of historical data
+	\item \textbf{Speed Layer:} Real-time processing for low-latency requirements
+	\item \textbf{Serving Layer:} Unified query interface merging batch and stream results
+\end{itemize}
+\textbf{Kappa Architecture:} Stream-first approach treating batch as a special case of streaming:
+\begin{itemize}
+	\item \textbf{Unified Processing:} Single codebase for both historical and real-time data
+	\item \textbf{Reprocessing Capability:} Ability to replay and recompute historical results
+	\item \textbf{Simplified Maintenance:} Reduced operational complexity
+\end{itemize}
+
+
+\section{Data Ingestion Patterns}
+\subsection{Batch Ingestion}
+\textbf{ETL Extract, Transform, Load):}
+\begin{itemize}
+	\item  Data extracted from sources
+	\item Transformed in staging area
+	\item Loaded into target systems
+	\item \textbf{Advantages:} Complete data validation before loading
+	\item \textbf{Disadvantages:} Higher latency, complex failure recovery
+\end{itemize}
+\textbf{ELT Extract, Load, Transform):}
+\begin{itemize}
+	\item   Raw data loaded first
+	\item Transformations performed in target system
+	\item \textbf{Advantages:} Faster initial load, leverage target system compute
+	\item \textbf{Disadvantages:} Raw data quality issues propagate downstream
+\end{itemize}
+
+\subsection{Streaming Ingestion}
+\textbf{Change Data Capture CDC:}
+\begin{itemize}
+	\item \textbf{Log-based CDC:} Monitors database transaction logs for changes
+	\item \textbf{Trigger-based CDC:} Uses database triggers to capture modifications
+	\item \textbf{Query-based CDC:} Polls for changes using timestamp or version columns
+\end{itemize}
+\textbf{Message Queue Integration:}
+\begin{itemize}
+	\item \textbf{Apache Kafka:} Distributed streaming platform with durability and fault tolerance
+	\item \textbf{Apache Pulsar:} Multi-tenant messaging system with tiered storage
+	\item \textbf{Amazon Kinesis:} Managed streaming service with integrated AWS ecosystem
+\end{itemize}
+
+\subsection{Real-time Considerations}
+\textbf{Latency Requirements:}
+\begin{itemize}
+	\item \textbf{Financial Trading:} Sub-millisecond processing for high-frequency strategies
+	\item \textbf{Fraud Detection:} Real-time transaction scoring within 50-100ms
+	\item \textbf{IoT Monitoring:} Sensor data processing within seconds for operational alerts
+\end{itemize}
+\textbf{Exactly-Once Processing: } Ensuring data consistency in distributed systems:
+\begin{itemize}
+	\item \textbf{Idempotent Operations:} Designing transformations to handle duplicate messages
+	\item \textbf{Transactional Guarantees:} Using distributed transaction protocols
+	\item \textbf{State Management:} Maintaining processing state across failures
+\end{itemize}
+
+
+\section{Data Quality at Ingestion}
+\subsection{Quality Gates}
+\textbf{Schema Validation:}
+\begin{itemize}
+	\item \textbf{Strict Validation:} Reject non-conforming data
+	\item \textbf{Flexible Validation:} Log issues but allow processing
+	\item \textbf{Evolution Support:} Handle schema changes gracefully
+\end{itemize}
+\textbf{Data Profiling: }Automated analysis of incoming data streams:
+\begin{itemize}
+	\item \textbf{Statistical Profiling:} Distribution analysis, outlier detection
+	\item \textbf{Pattern Recognition:} Format validation, temporal consistency checks
+	\item \textbf{Business Rule Validation:} Domain-specific constraint checking
+\end{itemize}
+
+\subsection{Quality Metrics}
+\textbf{Timeliness Metrics:}
+\begin{itemize}
+	\item \textbf{Inter-arrival Time Regularity:} Measures consistency of data arrival patterns
+	\item \textbf{Data Source Uptime:} Tracks availability of data sources
+	\item \textbf{Processing Latency:} Time from data generation to availability
+\end{itemize}
+\textbf{Completeness Metrics:}
+\begin{itemize}
+	\item \textbf{Missing Data Rates:} Percentage of expected data points not received
+	\item \textbf{Coverage Analysis:} Temporal gaps in data streams
+	\item \textbf{Entity Completeness:} Missing entities in panel data
+\end{itemize}
+\textbf{Consistency Metrics:}
+\begin{itemize}
+	\item \textbf{Format Adherence:} Compliance with expected data formats
+	\item \textbf{Cross-system Consistency:} Agreement between related data sources
+	\item \textbf{Temporal Consistency:} Logical ordering of timestamp sequences
+\end{itemize}
+
+
+

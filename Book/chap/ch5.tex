@@ -1,0 +1,515 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{Outlier Detection and Treatment}
+\par Outlier detection in time series requires specialized approaches that account for temporal
+dependencies, seasonal patterns, and the evolving nature of normal behavior over time.
+Unlike static datasets, time series outliers can represent both data quality issues and genuine
+anomalous events of business interest.
+
+\section{Types of Time Series Outliers}
+\subsection{Temporal Outlier Categories}
+\textbf{Point Outliers (Additive Outliers):}
+\begin{itemize}
+	\item \textbf{Definition: }Single observations that deviate significantly from expected values
+\item \textbf{Characteristics:} Affect only one time point, don't influence neighboring observations
+\item \textbf{Examples:} Sensor glitches, data entry errors, brief equipment malfunctions
+\item \textbf{Detection Challenge:} Must distinguish from legitimate extreme values
+\end{itemize}
+\textbf{Sequence Outliers (Level Shifts):}
+\begin{itemize}
+	\item \textbf{Definition:} Sustained changes in the underlying level of the series
+\item \textbf{Characteristics: }Permanent or semi-permanent shifts affecting multiple consecutive
+observations
+\item \textbf{Examples:} Equipment recalibration, process changes, market regime shifts
+\item \textbf{Business Impact:} May represent legitimate business changes requiring model updates
+\end{itemize}
+\textbf{Seasonal Outliers:}
+\begin{itemize}
+	\item \textbf{Definition:} Deviations from expected seasonal patterns
+\item \textbf{Characteristics:} Occur at regular intervals but with anomalous magnitude
+\item \textbf{Examples:} Unusual sales during typically slow seasons, weather anomalies
+\item \textbf{Detection Method:} Requires seasonal decomposition before outlier analysis
+\end{itemize}
+\textbf{Innovation Outliers:}
+\begin{itemize}
+	\item \textbf{Definition:} Outliers that affect the series and propagate through temporal dependencies
+\item \textbf{Characteristics:} Impact extends beyond the initial observation through autocorrelation
+\item \textbf{Mathematical Form:} Affect the error term in ARIMA models, influencing future predictions
+\item \textbf{Treatment:} Requires careful handling to avoid disrupting temporal structure
+\end{itemize}
+
+
+\section{Statistical Detection Methods}
+\subsection{Decomposition-Based Detection}
+\textbf{STL Decomposition with Generalized ESD:}
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/5.2%20STL%20Decomposition%20with%20Generalized%20ESD.py}
+\end{marginfigure}
+
+\begin{lstlisting}[style=mypython]
+def stl_outlier_detection(data, seasonal_period=24, alpha=0.05, max_outliers=None):
+"""
+STL decomposition followed by Generalized Extreme Studentized Deviate test.
+Based on Twitter's anomaly detection approach.
+"""
+from statsmodels.tsa.seasonal import STL
+from scipy import stats
+# Perform STL decomposition
+stl = STL(data, seasonal=seasonal_period)
+decomposition = stl.fit()
+# Extract residuals for outlier detection
+residuals = decomposition.resid
+# Apply Generalized ESD test on residuals
+outliers = generalized_esd_test(residuals, alpha=alpha, max_outliers=max_outliers)
+return {
+	'outlier_indices': outliers,
+	'decomposition': decomposition,
+	'outlier_scores': np.abs(residuals) / np.std(residuals)
+}
+def generalized_esd_test(data, alpha=0.05, max_outliers=None):
+"""Generalized Extreme Studentized Deviate test for outliers."""
+if max_outliers is None:
+max_outliers = int(0.1 * len(data))  # Max 10% outliers
+outliers = []
+data_copy = data.copy()
+for i in range(max_outliers):
+# Calculate test statistic
+mean_val = np.mean(data_copy)
+std_val = np.std(data_copy, ddof=1)
+
+if std_val == 0:
+break
+
+test_stats = np.abs(data_copy - mean_val) / std_val
+max_idx = np.argmax(test_stats)
+max_stat = test_stats[max_idx]
+
+# Critical value calculation
+n = len(data_copy)
+t_val = stats.t.ppf(1 - alpha / (2 * (n - i)), n - i - 2)
+critical_val = ((n - i - 1) * t_val) / np.sqrt((n - i - 2 + t_val**2) * (n - i))
+
+if max_stat > critical_val:
+outliers.append(max_idx)
+data_copy = np.delete(data_copy, max_idx)
+else:
+break
+
+return outliers
+\end{lstlisting}
+
+
+\subsection{Moving Statistics Approaches}
+\textbf{Moving ZScore with Recursive Updates:}
+\begin{lstlisting}[style=mypython]
+ class MovingZScoreDetector:
+"""Online outlier detection using recursive moving statistics."""
+
+def __init__(self, window_size=100, threshold=3.0):
+self.window_size = window_size
+self.threshold = threshold
+self.count = 0
+self.mean = 0.0
+self.m2 = 0.0  # Sum of squares of differences from mean
+
+def update_and_detect(self, new_value):
+"""Update statistics and detect outliers in real-time."""
+# Update count
+self.count += 1
+
+# Update mean and variance using Welford's online algorithm
+delta = new_value - self.mean
+self.mean += delta / min(self.count, self.window_size)
+delta2 = new_value - self.mean
+self.m2 += delta * delta2
+
+# Calculate current variance
+if self.count < 2:
+return False, 0.0
+
+n = min(self.count, self.window_size)
+variance = self.m2 / (n - 1)
+std_dev = np.sqrt(variance)
+
+if std_dev == 0:
+Moving Statistics Approaches
+return False, 0.0
+
+# Calculate Z-score
+z_score = abs(new_value - self.mean) / std_dev
+
+# Detect outlier
+is_outlier = z_score > self.threshold
+
+return is_outlier, z_score
+\end{lstlisting}
+\begin{marginfigure}[-4.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/5.2%20Moving%20Z-Score%20with%20Recursive%20Updates.py}
+\end{marginfigure}
+
+
+\subsection{Machine Learning Approaches}
+\textbf{Isolation Forest for Time Series:}
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/5.2%20Isolation%20Forest%20for%20Time%20Series.py }
+\end{marginfigure}
+\begin{lstlisting}[style=mypython]
+def isolation_forest_ts_detection(data, contamination=0.05, window_features=True):
+"""
+Isolation Forest adapted for time series with temporal features.
+"""
+from sklearn.ensemble import IsolationForest
+
+# Create temporal features
+features = create_temporal_features(data, include_lags=True, window_stats=window_feat
+
+# Initialize and fit Isolation Forest
+iso_forest = IsolationForest(
+contamination=contamination,
+random_state=42,
+behaviour='new'  # Use new behavior for consistency
+)
+
+# Detect outliers (-1 for outliers, 1 for normal)
+outlier_labels = iso_forest.fit_predict(features)
+
+# Calculate anomaly scores
+anomaly_scores = iso_forest.score_samples(features)
+
+return {
+	'outlier_mask': outlier_labels == -1,
+	'anomaly_scores': anomaly_scores,
+	'features_used': features.columns.tolist()
+}
+def create_temporal_features(data, include_lags=True, window_stats=True):
+"""Create comprehensive feature set for ML-based outlier detection."""
+features = pd.DataFrame(index=data.index)
+
+# Basic temporal features
+features['hour'] = data.index.hour
+features['day_of_week'] = data.index.dayofweek
+features['month'] = data.index.month
+features['value'] = data.values
+
+if include_lags:
+# Lag features
+for lag in [1, 2, 3, 7, 24]:
+Machine Learning Approaches
+features[f'lag_{lag}'] = data.shift(lag)
+
+if window_stats:
+# Rolling window statistics
+for window in [7, 24, 168]:  # Week, day, hour patterns
+features[f'rolling_mean_{window}'] = data.rolling(window=window).mean()
+features[f'rolling_std_{window}'] = data.rolling(window=window).std()
+features[f'rolling_min_{window}'] = data.rolling(window=window).min()
+features[f'rolling_max_{window}'] = data.rolling(window=window).max()
+
+# Drop rows with NaN values (from lags and rolling stats)
+features = features.dropna()
+
+return features
+\end{lstlisting}
+
+
+
+\section{Domain-Specific Detection Methods}
+\subsection{Financial Time Series}
+\textbf{GARCH-Based Volatility Outliers:}
+\begin{lstlisting}[style=mypython]
+ def garch_volatility_outliers(returns, threshold_multiplier=3.0):
+"""
+Detect volatility outliers using GARCH model residuals.
+Particularly useful for financial time series.
+"""
+from arch import arch_model
+
+# Fit GARCH(1,1) model
+garch_model = arch_model(returns, vol='Garch', p=1, q=1)
+garch_results = garch_model.fit(show_warning=False)
+
+# Extract standardized residuals
+standardized_residuals = garch_results.std_resid
+
+# Detect outliers based on standardized residuals
+threshold = threshold_multiplier
+outliers = np.abs(standardized_residuals) > threshold
+
+return {
+	'outlier_mask': outliers,
+	'standardized_residuals': standardized_residuals,
+	'conditional_volatility': garch_results.conditional_volatility,
+	'model_params': garch_results.params
+}
+\end{lstlisting}
+
+\begin{marginfigure}[-4.5cm]
+\quad
+\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/5.3%20GARCH-Based%20Volatility%20Outliers.py }
+\end{marginfigure}
+
+\subsection{Industrial Sensor Data}
+\textbf{Multi-Scale Anomaly Detection:}
+\begin{lstlisting}[style=mypython]
+def multiscale_sensor_outliers(data, scales=[1, 5, 15, 60], method='robust_zscore'):
+"""
+Multi-scale outlier detection for industrial sensor data.
+Detects anomalies at different temporal resolutions.
+"""
+outlier_scores = np.zeros(len(data))
+
+for scale in scales:
+# Downsample data to different scales
+if scale == 1:
+scaled_data = data
+else:
+# Rolling window downsampling
+scaled_data = data.rolling(window=scale, center=True).mean()
+
+# Detect outliers at this scale
+if method == 'robust_zscore':
+# Use median and MAD for robustness
+median = scaled_data.median()
+mad = np.median(np.abs(scaled_data - median))
+if mad == 0:
+continue
+modified_z_scores = 0.6745 * (scaled_data - median) / mad
+scale_outliers = np.abs(modified_z_scores) > 3.5
+
+# Combine scores across scales
+outlier_scores += scale_outliers.astype(float) / scale
+
+# Normalize combined scores
+outlier_scores = outlier_scores / len(scales)
+
+return {
+	'combined_scores': outlier_scores,
+	'outlier_mask': outlier_scores > 0.5,  # Threshold for final decision
+	'scales_used': scales
+}
+\end{lstlisting}
+
+\begin{marginfigure}[-4.5cm]
+\quad
+\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/5.3%20Multi-Scale%20Anomaly%20Detection.py}
+\end{marginfigure}
+
+
+
+\section{ Treatment and Remediation Strategies}
+\subsection{Contextual Treatment Approaches}
+\textbf{Business Impact Assessment:}
+\begin{lstlisting}[style=mypython]
+def assess_outlier_business_impact(data, outlier_indices, context_window=24):
+"""
+Assess business impact of detected outliers to guide treatment decisions.
+"""
+impact_assessment = {}
+
+Industrial Sensor Data
+5.4 Treatment and Remediation Strategies
+Contextual Treatment Approaches
+for idx in outlier_indices:
+# Extract context around outlier
+start_idx = max(0, idx - context_window)
+end_idx = min(len(data), idx + context_window + 1)
+context = data.iloc[start_idx:end_idx]
+
+# Calculate impact metrics
+outlier_value = data.iloc[idx]
+local_mean = context.drop(context.index[idx - start_idx]).mean()
+local_std = context.drop(context.index[idx - start_idx]).std()
+
+# Magnitude of deviation
+deviation_magnitude = abs(outlier_value - local_mean) / local_std if local_std > 
+
+# Impact on trend calculation
+trend_with = np.polyfit(range(len(context)), context.values, deg=1)[^0]
+trend_without = np.polyfit(
+range(len(context) - 1), 
+context.drop(context.index[idx - start_idx]).values, 
+deg=1
+)[^0]
+trend_impact = abs(trend_with - trend_without)
+
+impact_assessment[idx] = {
+	'deviation_magnitude': deviation_magnitude,
+	'trend_impact': trend_impact,
+	'local_context_std': local_std,
+	'treatment_recommendation': recommend_treatment(deviation_magnitude, trend_im
+}
+
+return impact_assessment
+def recommend_treatment(deviation_magnitude, trend_impact):
+"""Recommend treatment based on outlier characteristics."""
+if deviation_magnitude > 5 and trend_impact > 0.1:
+return 'investigate_and_potentially_remove'
+elif deviation_magnitude > 3:
+return 'winsorize_or_cap'
+else:
+return 'keep_with_flag'
+\end{lstlisting}
+\begin{marginfigure}[-4.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/5.4%20Business%20Impact%20Assessment.py}
+\end{marginfigure}
+
+
+\subsection{Treatment Methods}
+\textbf{Robust Winsorization:}
+
+\begin{lstlisting}[style=mypython]
+def adaptive_winsorization(data, outlier_mask, percentile_range=(5, 95)):
+"""
+Adaptive winsorization that adjusts capping values based on local context.
+"""
+treated_data = data.copy()
+
+for idx in np.where(outlier_mask)[^0]:
+# Define local window for percentile calculation
+window_start = max(0, idx - 50)
+window_end = min(len(data), idx + 50)
+Treatment Methods
+local_window = data.iloc[window_start:window_end]
+
+# Calculate adaptive percentiles
+lower_bound = np.percentile(local_window, percentile_range[^0])
+upper_bound = np.percentile(local_window, percentile_range[^1])
+
+# Apply winsorization
+if data.iloc[idx] < lower_bound:
+treated_data.iloc[idx] = lower_bound
+elif data.iloc[idx] > upper_bound:
+treated_data.iloc[idx] = upper_bound
+
+return treated_data
+\end{lstlisting}
+\begin{marginfigure}[-4.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/5.4%20Robust%20Winsorization.py}
+\end{marginfigure}
+
+
+\textbf{Temporal Interpolation with Uncertainty:}
+\begin{lstlisting}[style=mypython]
+def outlier_interpolation_with_uncertainty(data, outlier_indices, method='spline'):
+"""
+Replace outliers with interpolated values while tracking uncertainty.
+"""
+from scipy.interpolate import interp1d
+
+treated_data = data.copy()
+uncertainty_estimates = np.zeros(len(data))
+
+for idx in outlier_indices:
+# Create interpolation from non-outlier neighbors
+neighbor_indices = []
+neighbor_values = []
+
+# Look for nearest non-outlier neighbors
+for offset in range(1, min(50, len(data))):
+for direction in [-1, 1]:
+neighbor_idx = idx + direction * offset
+if (0 <= neighbor_idx < len(data) and 
+neighbor_idx not in outlier_indices):
+neighbor_indices.append(neighbor_idx)
+neighbor_values.append(data.iloc[neighbor_idx])
+
+if len(neighbor_indices) >= 4:  # Sufficient neighbors
+break
+if len(neighbor_indices) >= 4:
+break
+
+if len(neighbor_indices) >= 2:
+# Perform interpolation
+if method == 'spline' and len(neighbor_indices) >= 4:
+interp_func = interp1d(neighbor_indices, neighbor_values, 
+kind='cubic', bounds_error=False, 
+fill_value='extrapolate')
+else:
+interp_func = interp1d(neighbor_indices, neighbor_values, 
+kind='linear', bounds_error=False, 
+fill_value='extrapolate')
+
+# Replace outlier with interpolated value
+interpolated_value = float(interp_func(idx))
+treated_data.iloc[idx] = interpolated_value
+
+# Estimate uncertainty based on neighbor variability
+neighbor_std = np.std(neighbor_values)
+uncertainty_estimates[idx] = neighbor_std
+
+return {
+	'treated_data': treated_data,
+	'uncertainty_estimates': uncertainty_estimates,
+	'interpolation_method': method
+}
+\end{lstlisting}
+\begin{marginfigure}[-4.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/5.4%20Temporal%20Interpolation%20with%20Uncertainty.py}
+\end{marginfigure}
+
+
+
+
+\section{Validation and Monitoring}
+\subsection{Treatment Effectiveness Assessment}
+\textbf{Before/After Impact Analysis:}
+\begin{lstlisting}[style=mypython]
+def assess_treatment_effectiveness(original_data, treated_data, outlier_indices):
+"""
+Comprehensive assessment of outlier treatment effectiveness.
+"""
+from scipy import stats
+
+# Statistical property preservation
+orig_stats = {
+	'mean': original_data.mean(),
+	'std': original_data.std(),
+	'skewness': stats.skew(original_data),
+	'kurtosis': stats.kurtosis(original_data)
+}
+
+treated_stats = {
+	'mean': treated_data.mean(),
+	'std': treated_data.std(),
+	'skewness': stats.skew(treated_data),
+	'kurtosis': stats.kurtosis(treated_data)
+}
+
+# Temporal structure preservation
+orig_acf = acf(original_data, nlags=24, missing='drop')
+treated_acf = acf(treated_data, nlags=24, missing='drop')
+acf_similarity = np.corrcoef(orig_acf[1:], treated_acf[1:])[0, 1]
+
+# Forecast accuracy impact (if ground truth available)
+forecast_impact = assess_forecast_impact(original_data, treated_data)
+
+return {
+	'statistical_changes': {
+		'mean_change': abs(treated_stats['mean'] - orig_stats['mean']) / orig_stats['
+		'std_change': abs(treated_stats['std'] - orig_stats['std']) / orig_stats['std
+		'distribution_changes': {
+			5.5 Validation and Monitoring
+			Treatment Effectiveness Assessment
+			'skewness_change': treated_stats['skewness'] - orig_stats['skewness'],
+			'kurtosis_change': treated_stats['kurtosis'] - orig_stats['kurtosis']
+		}
+	},
+	'temporal_preservation': {
+		'autocorrelation_similarity': acf_similarity
+	},
+	'forecast_impact': forecast_impact,
+	'treatment_summary': {
+		'outliers_treated': len(outlier_indices),
+		'treatment_rate': len(outlier_indices) / len(original_data)
+	}
+}
+\end{lstlisting}
+\begin{marginfigure}[-4.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/5.5%20BeforeAfter%20Impact%20Analysis.py}
+\end{marginfigure}

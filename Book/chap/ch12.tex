@@ -1,0 +1,2082 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{ Model Preparation and Preprocessing Pipelines}
+\par Creating robust, automated preprocessing pipelines is essential for production-ready time series models. This chapter presents comprehensive frameworks for designing end-to-end pipelines that transform raw data into model-ready features while ensuring reproducibility, scalability, and maintainability.
+
+\section{End-to-End Pipeline Architecture}
+\subsection{Pipeline Design Principles}
+\textbf{Modular Pipeline Framework:}
+
+\begin{marginfigure}[2.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/12.1%20Modular%20Pipeline%20Framework.py
+	}
+\end{marginfigure}
+
+\begin{lstlisting}[style=mypython]
+from abc import ABC, abstractmethod
+from typing import Dict, List, Any, Optional, Tuple
+import pandas as pd
+import numpy as np
+from sklearn.base import BaseEstimator, TransformerMixin
+import joblib
+import logging
+from pathlib import Path
+
+class TimeSeriesPipelineComponent(ABC):
+"""
+Abstract base class for time series pipeline components.
+"""
+
+def __init__(self, name: str, config: Dict[str, Any] = None):
+self.name = name
+self.config = config or {}
+self.is_fitted = False
+self.metadata = {}
+self.logger = logging.getLogger(f"{self.__class__.__name__}.{name}")
+
+@abstractmethod
+def fit(self, data: pd.DataFrame, **kwargs) -> 'TimeSeriesPipelineComponent':
+"""Fit the component to training data."""
+pass
+
+@abstractmethod
+def transform(self, data: pd.DataFrame, **kwargs) -> pd.DataFrame:
+"""Transform data using fitted component."""
+pass
+
+def fit_transform(self, data: pd.DataFrame, **kwargs) -> pd.DataFrame:
+"""Fit component and transform data in one step."""
+return self.fit(data, **kwargs).transform(data, **kwargs)
+
+def save(self, path: Path) -> None:
+"""Save fitted component to disk."""
+if not self.is_fitted:
+raise RuntimeError(f"Component '{self.name}' must be fitted before saving")
+
+component_data = {
+	'name': self.name,
+	'config': self.config,
+	'metadata': self.metadata,
+	'is_fitted': self.is_fitted,
+	'component_state': self._get_state()
+}
+
+joblib.dump(component_data, path)
+self.logger.info(f"Component saved to {path}")
+
+@classmethod
+def load(cls, path: Path) -> 'TimeSeriesPipelineComponent':
+"""Load fitted component from disk."""
+component_data = joblib.load(path)
+
+instance = cls(
+name=component_data['name'],
+config=component_data['config']
+)
+
+instance.metadata = component_data['metadata']
+instance.is_fitted = component_data['is_fitted']
+instance._set_state(component_data['component_state'])
+
+return instance
+
+@abstractmethod
+def _get_state(self) -> Dict[str, Any]:
+"""Get component state for serialization."""
+pass
+
+@abstractmethod
+def _set_state(self, state: Dict[str, Any]) -> None:
+"""Set component state from deserialization."""
+pass
+
+def get_feature_names(self) -> List[str]:
+"""Get names of output features."""
+return self.metadata.get('feature_names', [])
+
+def validate_data(self, data: pd.DataFrame) -> bool:
+"""Validate input data format and content."""
+required_columns = self.config.get('required_columns', [])
+
+if not all(col in data.columns for col in required_columns):
+missing = set(required_columns) - set(data.columns)
+raise ValueError(f"Missing required columns: {missing}")
+
+return True
+\end{lstlisting}
+\subsection{Comprehensive Pipeline Orchestrator}
+\textbf{Pipeline Management System:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/12.1%20Pipeline%20Management%20System.py
+	}
+\end{marginfigure}
+
+\begin{lstlisting}[style=mypython]
+class TimeSeriesPreprocessingPipeline:
+"""
+Comprehensive preprocessing pipeline for time series data with
+automated orchestration and monitoring capabilities.
+"""
+
+def __init__(self, name: str, config: Dict[str, Any] = None):
+self.name = name
+self.config = config or {}
+self.components: List[TimeSeriesPipelineComponent] = []
+self.component_graph = {}
+self.execution_history = []
+self.is_fitted = False
+self.logger = logging.getLogger(f"Pipeline.{name}")
+
+# Pipeline metadata
+self.metadata = {
+	'creation_time': pd.Timestamp.now(),
+	'version': '1.0.0',
+	'input_schema': None,
+	'output_schema': None,
+	'performance_metrics': {}
+}
+
+def add_component(self, component: TimeSeriesPipelineComponent, 
+dependencies: List[str] = None) -> 'TimeSeriesPreprocessingPipeline':
+"""Add component to pipeline with optional dependencies."""
+
+if any(c.name == component.name for c in self.components):
+raise ValueError(f"Component '{component.name}' already exists in pipeline")
+
+# Validate dependencies exist
+dependencies = dependencies or []
+existing_names = [c.name for c in self.components]
+
+for dep in dependencies:
+if dep not in existing_names:
+raise ValueError(f"Dependency '{dep}' not found in pipeline")
+
+self.components.append(component)
+self.component_graph[component.name] = dependencies
+
+self.logger.info(f"Added component '{component.name}' with dependencies: {dependencies}")
+
+return self
+
+def remove_component(self, name: str) -> 'TimeSeriesPreprocessingPipeline':
+"""Remove component from pipeline."""
+
+# Check if component is a dependency for others
+dependents = [comp_name for comp_name, deps in self.component_graph.items() 
+if name in deps]
+
+if dependents:
+raise ValueError(f"Cannot remove '{name}': required by {dependents}")
+
+# Remove component
+self.components = [c for c in self.components if c.name != name]
+del self.component_graph[name]
+
+self.logger.info(f"Removed component '{name}'")
+return self
+
+def _get_execution_order(self) -> List[str]:
+"""Determine optimal execution order using topological sort."""
+
+# Topological sort using Kahn's algorithm
+in_degree = {name: 0 for name in self.component_graph}
+
+for deps in self.component_graph.values():
+for dep in deps:
+in_degree[dep] += 1
+
+queue = [name for name, degree in in_degree.items() if degree == 0]
+execution_order = []
+
+while queue:
+current = queue.pop(0)
+execution_order.append(current)
+
+# Update in-degrees
+for name, deps in self.component_graph.items():
+if current in deps:
+in_degree[name] -= 1
+if in_degree[name] == 0:
+queue.append(name)
+
+if len(execution_order) != len(self.components):
+raise ValueError("Circular dependency detected in pipeline")
+
+return execution_order
+
+def fit(self, data: pd.DataFrame, validation_data: pd.DataFrame = None, 
+**kwargs) -> 'TimeSeriesPreprocessingPipeline':
+"""Fit entire pipeline to training data."""
+
+start_time = pd.Timestamp.now()
+self.logger.info(f"Starting pipeline fitting with {len(data)} samples")
+
+# Store input schema
+self.metadata['input_schema'] = {
+	'columns': list(data.columns),
+	'dtypes': data.dtypes.to_dict(),
+	'shape': data.shape,
+	'index_type': str(type(data.index))
+}
+
+execution_order = self._get_execution_order()
+current_data = data.copy()
+
+# Fit components in order
+for component_name in execution_order:
+component = next(c for c in self.components if c.name == component_name)
+
+step_start = pd.Timestamp.now()
+self.logger.info(f"Fitting component: {component_name}")
+
+try:
+# Fit component
+component.fit(current_data, **kwargs)
+
+# Transform data for next component
+current_data = component.transform(current_data, **kwargs)
+
+step_duration = pd.Timestamp.now() - step_start
+
+self.execution_history.append({
+	'component': component_name,
+	'operation': 'fit',
+	'start_time': step_start,
+	'duration': step_duration,
+	'input_shape': current_data.shape,
+	'success': True
+})
+
+self.logger.info(f"Component '{component_name}' fitted successfully in {step_duration}")
+
+except Exception as e:
+self.logger.error(f"Error fitting component '{component_name}': {str(e)}")
+
+self.execution_history.append({
+	'component': component_name,
+	'operation': 'fit',
+	'start_time': step_start,
+	'duration': pd.Timestamp.now() - step_start,
+	'error': str(e),
+	'success': False
+})
+
+raise RuntimeError(f"Pipeline fitting failed at component '{component_name}': {str(e)}")
+
+# Store output schema
+self.metadata['output_schema'] = {
+	'columns': list(current_data.columns),
+	'dtypes': current_data.dtypes.to_dict(),
+	'shape': current_data.shape
+}
+
+# Validate with validation data if provided
+if validation_data is not None:
+validation_result = self._validate_pipeline(validation_data)
+self.metadata['validation_metrics'] = validation_result
+
+total_duration = pd.Timestamp.now() - start_time
+self.is_fitted = True
+
+self.logger.info(f"Pipeline fitting completed in {total_duration}")
+
+return self
+
+def transform(self, data: pd.DataFrame, **kwargs) -> pd.DataFrame:
+"""Transform data using fitted pipeline."""
+
+if not self.is_fitted:
+raise RuntimeError("Pipeline must be fitted before transformation")
+
+start_time = pd.Timestamp.now()
+execution_order = self._get_execution_order()
+current_data = data.copy()
+
+# Transform through each component
+for component_name in execution_order:
+component = next(c for c in self.components if c.name == component_name)
+
+step_start = pd.Timestamp.now()
+
+try:
+current_data = component.transform(current_data, **kwargs)
+
+step_duration = pd.Timestamp.now() - step_start
+
+self.execution_history.append({
+	'component': component_name,
+	'operation': 'transform',
+	'start_time': step_start,
+	'duration': step_duration,
+	'input_shape': data.shape,
+	'output_shape': current_data.shape,
+	'success': True
+})
+
+except Exception as e:
+self.logger.error(f"Error transforming with '{component_name}': {str(e)}")
+
+self.execution_history.append({
+	'component': component_name,
+	'operation': 'transform',
+	'start_time': step_start,
+	'duration': pd.Timestamp.now() - step_start,
+	'error': str(e),
+	'success': False
+})
+
+raise RuntimeError(f"Pipeline transformation failed at '{component_name}': {str(e)}")
+
+total_duration = pd.Timestamp.now() - start_time
+self.logger.info(f"Pipeline transformation completed in {total_duration}")
+
+return current_data
+
+def fit_transform(self, data: pd.DataFrame, validation_data: pd.DataFrame = None, 
+**kwargs) -> pd.DataFrame:
+"""Fit pipeline and transform data in one step."""
+return self.fit(data, validation_data, **kwargs).transform(data, **kwargs)
+
+def _validate_pipeline(self, validation_data: pd.DataFrame) -> Dict[str, Any]:
+"""Validate pipeline performance on validation data."""
+
+start_time = pd.Timestamp.now()
+
+try:
+transformed_data = self.transform(validation_data)
+
+validation_metrics = {
+	'validation_success': True,
+	'validation_duration': pd.Timestamp.now() - start_time,
+	'input_shape': validation_data.shape,
+	'output_shape': transformed_data.shape,
+	'data_quality_score': self._calculate_data_quality_score(transformed_data)
+}
+
+except Exception as e:
+validation_metrics = {
+	'validation_success': False,
+	'validation_error': str(e),
+	'validation_duration': pd.Timestamp.now() - start_time
+}
+
+return validation_metrics
+
+def _calculate_data_quality_score(self, data: pd.DataFrame) -> float:
+"""Calculate overall data quality score."""
+scores = []
+
+# Completeness score
+completeness = 1 - (data.isnull().sum().sum() / (len(data) * len(data.columns)))
+scores.append(completeness)
+
+# Numeric data range score (check for reasonable values)
+numeric_cols = data.select_dtypes(include=[np.number]).columns
+if len(numeric_cols) > 0:
+range_scores = []
+for col in numeric_cols:
+col_data = data[col].dropna()
+if len(col_data) > 0:
+# Check for infinite or extremely large values
+valid_ratio = np.isfinite(col_data).sum() / len(col_data)
+range_scores.append(valid_ratio)
+
+if range_scores:
+scores.append(np.mean(range_scores))
+
+# Uniqueness score (avoid too many duplicates)
+uniqueness_scores = []
+for col in data.columns:
+unique_ratio = data[col].nunique() / len(data)
+uniqueness_scores.append(min(1.0, unique_ratio * 2))  # Cap at 1.0
+
+if uniqueness_scores:
+scores.append(np.mean(uniqueness_scores))
+
+return np.mean(scores) if scores else 0.0
+
+def get_pipeline_summary(self) -> Dict[str, Any]:
+"""Get comprehensive pipeline summary."""
+
+execution_stats = {}
+if self.execution_history:
+successful_operations = [h for h in self.execution_history if h['success']]
+
+if successful_operations:
+durations = [h['duration'].total_seconds() for h in successful_operations]
+execution_stats = {
+	'total_operations': len(self.execution_history),
+	'successful_operations': len(successful_operations),
+	'success_rate': len(successful_operations) / len(self.execution_history),
+	'avg_duration_seconds': np.mean(durations),
+	'total_duration_seconds': sum(durations)
+}
+
+return {
+	'name': self.name,
+	'component_count': len(self.components),
+	'components': [c.name for c in self.components],
+	'is_fitted': self.is_fitted,
+	'metadata': self.metadata,
+	'execution_stats': execution_stats,
+	'component_graph': self.component_graph
+}
+
+def save_pipeline(self, path: Path) -> None:
+"""Save entire pipeline to disk."""
+
+if not self.is_fitted:
+raise RuntimeError("Pipeline must be fitted before saving")
+
+pipeline_dir = Path(path)
+pipeline_dir.mkdir(parents=True, exist_ok=True)
+
+# Save each component
+components_dir = pipeline_dir / 'components'
+components_dir.mkdir(exist_ok=True)
+
+for component in self.components:
+component_path = components_dir / f"{component.name}.pkl"
+component.save(component_path)
+
+# Save pipeline metadata
+pipeline_metadata = {
+	'name': self.name,
+	'config': self.config,
+	'component_graph': self.component_graph,
+	'execution_history': self.execution_history,
+	'metadata': self.metadata,
+	'is_fitted': self.is_fitted,
+	'component_names': [c.name for c in self.components],
+	'component_types': [type(c).__name__ for c in self.components]
+}
+
+metadata_path = pipeline_dir / 'pipeline_metadata.pkl'
+joblib.dump(pipeline_metadata, metadata_path)
+
+self.logger.info(f"Pipeline saved to {pipeline_dir}")
+
+@classmethod
+def load_pipeline(cls, path: Path) -> 'TimeSeriesPreprocessingPipeline':
+"""Load pipeline from disk."""
+
+pipeline_dir = Path(path)
+metadata_path = pipeline_dir / 'pipeline_metadata.pkl'
+
+if not metadata_path.exists():
+raise FileNotFoundError(f"Pipeline metadata not found at {metadata_path}")
+
+# Load pipeline metadata
+pipeline_metadata = joblib.load(metadata_path)
+
+# Create pipeline instance
+pipeline = cls(
+name=pipeline_metadata['name'],
+config=pipeline_metadata['config']
+)
+
+# Restore pipeline state
+pipeline.component_graph = pipeline_metadata['component_graph']
+pipeline.execution_history = pipeline_metadata['execution_history']
+pipeline.metadata = pipeline_metadata['metadata']
+pipeline.is_fitted = pipeline_metadata['is_fitted']
+
+# Load components
+components_dir = pipeline_dir / 'components'
+component_names = pipeline_metadata['component_names']
+component_types = pipeline_metadata['component_types']
+
+# Import component classes dynamically
+import importlib
+
+for name, type_name in zip(component_names, component_types):
+component_path = components_dir / f"{name}.pkl"
+
+# This assumes components are available in current namespace
+# In practice, you'd need proper module importing
+component = TimeSeriesPipelineComponent.load(component_path)
+pipeline.components.append(component)
+
+return pipeline
+\end{lstlisting}
+
+\section{Model-Specific Preprocessing Components}
+\subsection{Statistical Model Preprocessors}
+\textbf{ARIMA/SARIMA Pipeline Component:}
+
+
+
+
+\begin{lstlisting}[style=mypython]
+class ARIMAPreprocessor(TimeSeriesPipelineComponent):
+"""
+Specialized preprocessing for ARIMA/SARIMA models.
+"""
+
+def __init__(self, name: str = "arima_preprocessor", config: Dict[str, Any] = None):
+default_config = {
+	'target_column': 'value',
+	'timestamp_column': 'timestamp',
+	'frequency': None,  # Auto-detect
+	'seasonal_periods': [12, 24, 168],  # Monthly, daily, weekly
+	'max_differencing_order': 2,
+	'log_transform': 'auto',  # True, False, or 'auto'
+	'outlier_treatment': 'winsorize',  # 'remove', 'winsorize', 'none'
+	'missing_value_strategy': 'interpolate'
+}
+
+if config:
+default_config.update(config)
+
+super().__init__(name, default_config)
+
+# Fitted parameters
+self.frequency = None
+self.seasonal_periods_detected = []
+self.differencing_order = 0
+self.seasonal_differencing_orders = {}
+self.log_transform_applied = False
+self.outlier_bounds = {}
+self.stationarity_tests = {}
+
+def fit(self, data: pd.DataFrame, **kwargs) -> 'ARIMAPreprocessor':
+"""Fit ARIMA preprocessor to data."""
+
+self.validate_data(data)
+
+target_col = self.config['target_column']
+timestamp_col = self.config['timestamp_column']
+
+# Ensure proper datetime index
+if timestamp_col in data.columns:
+data = data.set_index(timestamp_col)
+
+series = data[target_col].copy()
+
+# 1. Handle missing values
+series = self._handle_missing_values(series)
+
+# 2. Detect and handle outliers
+self.outlier_bounds = self._detect_outliers(series)
+series = self._treat_outliers(series)
+
+# 3. Determine frequency
+self.frequency = self._detect_frequency(series.index)
+
+# 4. Test for seasonality
+self.seasonal_periods_detected = self._detect_seasonality(series)
+
+# 5. Determine log transformation
+self.log_transform_applied = self._should_apply_log_transform(series)
+if self.log_transform_applied:
+series = np.log(series)
+
+# 6. Determine differencing requirements
+self._determine_differencing_requirements(series)
+
+# Store metadata
+self.metadata.update({
+	'original_series_length': len(data),
+	'frequency': self.frequency,
+	'seasonal_periods': self.seasonal_periods_detected,
+	'differencing_order': self.differencing_order,
+	'seasonal_differencing_orders': self.seasonal_differencing_orders,
+	'log_transform_applied': self.log_transform_applied,
+	'outlier_bounds': self.outlier_bounds,
+	'stationarity_tests': self.stationarity_tests
+})
+
+self.is_fitted = True
+return self
+
+def transform(self, data: pd.DataFrame, **kwargs) -> pd.DataFrame:
+"""Transform data for ARIMA modeling."""
+
+if not self.is_fitted:
+raise RuntimeError("ARIMAPreprocessor must be fitted before transformation")
+
+result_data = data.copy()
+target_col = self.config['target_column']
+timestamp_col = self.config['timestamp_column']
+
+# Ensure proper datetime index
+if timestamp_col in result_data.columns:
+result_data = result_data.set_index(timestamp_col)
+
+series = result_data[target_col].copy()
+
+# Apply transformations in the same order as fitting
+series = self._handle_missing_values(series)
+series = self._treat_outliers(series)
+
+if self.log_transform_applied:
+series = np.log(series)
+
+# Apply differencing
+differenced_series = self._apply_differencing(series)
+
+# Create output DataFrame
+output_data = pd.DataFrame(index=differenced_series.index)
+output_data['differenced_value'] = differenced_series
+output_data['original_value'] = series.reindex(differenced_series.index)
+
+# Add seasonal indicators if seasonal periods detected
+for period in self.seasonal_periods_detected:
+output_data[f'seasonal_{period}'] = (
+output_data.index.to_series().dt.dayofyear % period
+)
+
+return output_data
+
+def _handle_missing_values(self, series: pd.Series) -> pd.Series:
+"""Handle missing values according to strategy."""
+
+strategy = self.config['missing_value_strategy']
+
+if strategy == 'interpolate':
+return series.interpolate(method='time')
+elif strategy == 'forward_fill':
+return series.fillna(method='ffill')
+elif strategy == 'backward_fill':
+return series.fillna(method='bfill')
+elif strategy == 'drop':
+return series.dropna()
+else:
+return series
+
+def _detect_outliers(self, series: pd.Series) -> Dict[str, float]:
+"""Detect outliers using IQR method."""
+
+Q1 = series.quantile(0.25)
+Q3 = series.quantile(0.75)
+IQR = Q3 - Q1
+
+lower_bound = Q1 - 1.5 * IQR
+upper_bound = Q3 + 1.5 * IQR
+
+return {
+	'lower_bound': lower_bound,
+	'upper_bound': upper_bound,
+	'outlier_count': ((series < lower_bound) | (series > upper_bound)).sum()
+}
+
+def _treat_outliers(self, series: pd.Series) -> pd.Series:
+"""Treat outliers according to specified method."""
+
+treatment = self.config['outlier_treatment']
+
+if treatment == 'none':
+return series
+
+lower_bound = self.outlier_bounds['lower_bound']
+upper_bound = self.outlier_bounds['upper_bound']
+
+if treatment == 'remove':
+mask = (series >= lower_bound) & (series <= upper_bound)
+return series[mask]
+elif treatment == 'winsorize':
+return series.clip(lower=lower_bound, upper=upper_bound)
+
+return series
+
+def _detect_frequency(self, index: pd.DatetimeIndex) -> str:
+"""Detect time series frequency."""
+
+if self.config['frequency']:
+return self.config['frequency']
+
+# Attempt to infer frequency
+inferred_freq = pd.infer_freq(index)
+
+if inferred_freq:
+return inferred_freq
+
+# Fallback: calculate most common difference
+diffs = index.to_series().diff().dropna()
+mode_diff = diffs.mode()
+
+if len(mode_diff) > 0:
+# Convert timedelta to frequency string (simplified)
+seconds = mode_diff.iloc[0].total_seconds()
+
+if seconds == 3600:  # 1 hour
+return 'H'
+elif seconds == 86400:  # 1 day
+return 'D'
+elif seconds == 604800:  # 1 week
+return 'W'
+else:
+return f'{int(seconds)}S'
+
+return 'infer'
+
+def _detect_seasonality(self, series: pd.Series) -> List[int]:
+"""Detect seasonal periods in the series."""
+
+from scipy import signal
+
+detected_periods = []
+
+for period in self.config['seasonal_periods']:
+if len(series) < 2 * period:
+continue
+
+# Use autocorrelation to test for seasonality
+autocorr = series.autocorr(lag=period)
+
+if autocorr > 0.3:  # Threshold for significant autocorrelation
+detected_periods.append(period)
+
+return detected_periods
+
+def _should_apply_log_transform(self, series: pd.Series) -> bool:
+"""Determine if log transformation should be applied."""
+
+log_config = self.config['log_transform']
+
+if log_config == True:
+return True
+elif log_config == False:
+return False
+else:  # 'auto'
+# Apply log transform if variance increases with level
+if series.min() <= 0:
+return False  # Cannot log transform non-positive values
+
+# Split series into high and low value periods
+median_value = series.median()
+high_periods = series[series > median_value]
+low_periods = series[series <= median_value]
+
+if len(high_periods) > 10 and len(low_periods) > 10:
+high_variance = high_periods.var()
+low_variance = low_periods.var()
+
+# Apply log if high-value periods have much higher variance
+return high_variance > 2 * low_variance
+
+return False
+
+def _determine_differencing_requirements(self, series: pd.Series) -> None:
+"""Determine required differencing orders for stationarity."""
+
+from statsmodels.tsa.stattools import adfuller
+
+# Test original series
+current_series = series.copy()
+differencing_order = 0
+max_order = self.config['max_differencing_order']
+
+# Regular differencing
+while differencing_order < max_order:
+# Augmented Dickey-Fuller test
+adf_stat, adf_p_value = adfuller(current_series.dropna())[:2]
+
+self.stationarity_tests[f'adf_d{differencing_order}'] = {
+	'statistic': adf_stat,
+	'p_value': adf_p_value,
+	'is_stationary': adf_p_value < 0.05
+}
+
+if adf_p_value < 0.05:  # Series is stationary
+break
+
+# Apply differencing
+current_series = current_series.diff().dropna()
+differencing_order += 1
+
+self.differencing_order = differencing_order
+
+# Seasonal differencing for each detected seasonal period
+for period in self.seasonal_periods_detected:
+seasonal_diff_order = 0
+seasonal_series = series.copy()
+
+# Apply regular differencing first
+for _ in range(self.differencing_order):
+seasonal_series = seasonal_series.diff().dropna()
+
+# Test for seasonal stationarity
+if len(seasonal_series) > 2 * period:
+seasonal_adf_stat, seasonal_adf_p = adfuller(seasonal_series)[:2]
+
+if seasonal_adf_p >= 0.05:  # Not seasonally stationary
+seasonal_series = seasonal_series.diff(periods=period).dropna()
+seasonal_diff_order = 1
+
+# Test again
+if len(seasonal_series) > period:
+final_adf_stat, final_adf_p = adfuller(seasonal_series)[:2]
+
+self.stationarity_tests[f'seasonal_adf_{period}'] = {
+	'statistic': final_adf_stat,
+	'p_value': final_adf_p,
+	'is_stationary': final_adf_p < 0.05
+}
+
+self.seasonal_differencing_orders[period] = seasonal_diff_order
+
+def _apply_differencing(self, series: pd.Series) -> pd.Series:
+"""Apply determined differencing to series."""
+
+result = series.copy()
+
+# Apply regular differencing
+for _ in range(self.differencing_order):
+result = result.diff().dropna()
+
+# Apply seasonal differencing
+for period, order in self.seasonal_differencing_orders.items():
+for _ in range(order):
+result = result.diff(periods=period).dropna()
+
+return result
+
+def _get_state(self) -> Dict[str, Any]:
+"""Get component state for serialization."""
+return {
+	'frequency': self.frequency,
+	'seasonal_periods_detected': self.seasonal_periods_detected,
+	'differencing_order': self.differencing_order,
+	'seasonal_differencing_orders': self.seasonal_differencing_orders,
+	'log_transform_applied': self.log_transform_applied,
+	'outlier_bounds': self.outlier_bounds,
+	'stationarity_tests': self.stationarity_tests
+}
+
+def _set_state(self, state: Dict[str, Any]) -> None:
+"""Set component state from deserialization."""
+self.frequency = state['frequency']
+self.seasonal_periods_detected = state['seasonal_periods_detected']
+self.differencing_order = state['differencing_order']
+self.seasonal_differencing_orders = state['seasonal_differencing_orders']
+self.log_transform_applied = state['log_transform_applied']
+self.outlier_bounds = state['outlier_bounds']
+self.stationarity_tests = state['stationarity_tests']
+\end{lstlisting}
+
+\begin{marginfigure}[-4cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/12.2%20ARIMA-SARIMA%20Pipeline%20Component.py
+	}
+\end{marginfigure}
+\subsection{Machine Learning Model Preprocessors}
+\textbf{Neural Network Preprocessor:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/12.2%20Neural%20Network%20Preprocessor.py
+	}
+\end{marginfigure}
+
+\begin{lstlisting}[style=mypython]
+class NeuralNetworkPreprocessor(TimeSeriesPipelineComponent):
+"""
+Specialized preprocessing for neural network time series models.
+"""
+
+def __init__(self, name: str = "nn_preprocessor", config: Dict[str, Any] = None):
+default_config = {
+	'target_columns': ['value'],
+	'feature_columns': [],
+	'sequence_length': 60,
+	'prediction_horizon': 1,
+	'scaling_method': 'minmax',  # 'minmax', 'standard', 'robust'
+	'handle_missing': 'interpolate',
+	'outlier_treatment': 'clip',
+	'create_cyclical_features': True,
+	'add_trend_features': True,
+	'normalize_by_group': None,  # Column to group by for normalization
+	'validation_split': 0.2
+}
+
+if config:
+default_config.update(config)
+
+super().__init__(name, default_config)
+
+# Fitted components
+self.scalers = {}
+self.feature_names = []
+self.cyclical_encoders = {}
+self.trend_coefficients = {}
+self.data_stats = {}
+
+def fit(self, data: pd.DataFrame, **kwargs) -> 'NeuralNetworkPreprocessor':
+"""Fit neural network preprocessor."""
+
+from sklearn.preprocessing import MinMaxScaler, StandardScaler, RobustScaler
+
+self.validate_data(data)
+
+# 1. Handle missing values
+clean_data = self._handle_missing_values(data)
+
+# 2. Create additional features
+enriched_data = self._create_features(clean_data)
+
+# 3. Handle outliers
+outlier_treated_data = self._handle_outliers(enriched_data)
+
+# 4. Set up scalers for each numeric column
+numeric_columns = outlier_treated_data.select_dtypes(include=[np.number]).columns
+
+scaling_method = self.config['scaling_method']
+
+for col in numeric_columns:
+if scaling_method == 'minmax':
+scaler = MinMaxScaler()
+elif scaling_method == 'standard':
+scaler = StandardScaler()
+elif scaling_method == 'robust':
+scaler = RobustScaler()
+else:
+raise ValueError(f"Unknown scaling method: {scaling_method}")
+
+# Fit scaler
+scaler.fit(outlier_treated_data[[col]])
+self.scalers[col] = scaler
+
+# 5. Calculate data statistics
+self.data_stats = {
+	'shape': outlier_treated_data.shape,
+	'numeric_columns': list(numeric_columns),
+	'categorical_columns': list(outlier_treated_data.select_dtypes(include=['object']).columns),
+	'datetime_columns': list(outlier_treated_data.select_dtypes(include=['datetime64']).columns),
+	'missing_value_counts': outlier_treated_data.isnull().sum().to_dict()
+}
+
+# 6. Store feature names
+self.feature_names = list(outlier_treated_data.columns)
+
+self.metadata.update({
+	'sequence_length': self.config['sequence_length'],
+	'prediction_horizon': self.config['prediction_horizon'],
+	'scaling_method': scaling_method,
+	'feature_count': len(self.feature_names),
+	'data_stats': self.data_stats
+})
+
+self.is_fitted = True
+return self
+
+def transform(self, data: pd.DataFrame, **kwargs) -> Dict[str, np.ndarray]:
+"""Transform data for neural network input."""
+
+if not self.is_fitted:
+raise RuntimeError("NeuralNetworkPreprocessor must be fitted before transformation")
+
+# Apply same preprocessing steps
+clean_data = self._handle_missing_values(data)
+enriched_data = self._create_features(clean_data)
+outlier_treated_data = self._handle_outliers(enriched_data)
+
+# Scale numeric features
+scaled_data = outlier_treated_data.copy()
+
+for col, scaler in self.scalers.items():
+if col in scaled_data.columns:
+scaled_data[col] = scaler.transform(scaled_data[[col]]).flatten()
+
+# Create sequences for neural network
+sequences = self._create_sequences(scaled_data)
+
+return sequences
+
+def _handle_missing_values(self, data: pd.DataFrame) -> pd.DataFrame:
+"""Handle missing values in the data."""
+
+strategy = self.config['handle_missing']
+result = data.copy()
+
+if strategy == 'interpolate':
+numeric_cols = result.select_dtypes(include=[np.number]).columns
+result[numeric_cols] = result[numeric_cols].interpolate(method='linear')
+
+# Forward fill any remaining missing values
+result = result.fillna(method='ffill')
+
+elif strategy == 'drop':
+result = result.dropna()
+
+elif strategy == 'zero':
+result = result.fillna(0)
+
+elif strategy == 'median':
+numeric_cols = result.select_dtypes(include=[np.number]).columns
+result[numeric_cols] = result[numeric_cols].fillna(
+result[numeric_cols].median()
+)
+
+return result
+
+def _create_features(self, data: pd.DataFrame) -> pd.DataFrame:
+"""Create additional features for neural network."""
+
+result = data.copy()
+
+# Create cyclical time features if enabled
+if self.config['create_cyclical_features']:
+result = self._add_cyclical_features(result)
+
+# Add trend features if enabled
+if self.config['add_trend_features']:
+result = self._add_trend_features(result)
+
+return result
+
+def _add_cyclical_features(self, data: pd.DataFrame) -> pd.DataFrame:
+"""Add cyclical encoding for time-based features."""
+
+result = data.copy()
+
+# If index is datetime, create cyclical features
+if isinstance(result.index, pd.DatetimeIndex):
+dt_index = result.index
+
+# Hour of day (if hourly data)
+if dt_index.freq and 'H' in str(dt_index.freq):
+result['hour_sin'] = np.sin(2 * np.pi * dt_index.hour / 24)
+result['hour_cos'] = np.cos(2 * np.pi * dt_index.hour / 24)
+
+# Day of week
+result['dow_sin'] = np.sin(2 * np.pi * dt_index.dayofweek / 7)
+result['dow_cos'] = np.cos(2 * np.pi * dt_index.dayofweek / 7)
+
+# Day of year
+result['doy_sin'] = np.sin(2 * np.pi * dt_index.dayofyear / 365)
+result['doy_cos'] = np.cos(2 * np.pi * dt_index.dayofyear / 365)
+
+# Month
+result['month_sin'] = np.sin(2 * np.pi * dt_index.month / 12)
+result['month_cos'] = np.cos(2 * np.pi * dt_index.month / 12)
+
+return result
+
+def _add_trend_features(self, data: pd.DataFrame) -> pd.DataFrame:
+"""Add trend-based features."""
+
+result = data.copy()
+
+# Linear time trend
+result['time_trend'] = np.arange(len(result))
+
+# For each target column, add rolling statistics
+target_cols = self.config['target_columns']
+
+for col in target_cols:
+if col in result.columns:
+# Rolling means with different windows
+for window in [5, 10, 20]:
+if len(result) > window:
+result[f'{col}_ma_{window}'] = (
+result[col].rolling(window=window, min_periods=1).mean()
+)
+
+# Exponential weighted moving average
+result[f'{col}_ewm'] = result[col].ewm(span=10).mean()
+
+# Rate of change
+result[f'{col}_pct_change'] = result[col].pct_change().fillna(0)
+
+# Lag features
+for lag in [1, 2, 3, 7]:
+if len(result) > lag:
+result[f'{col}_lag_{lag}'] = result[col].shift(lag)
+
+return result
+
+def _handle_outliers(self, data: pd.DataFrame) -> pd.DataFrame:
+"""Handle outliers in numeric columns."""
+
+treatment = self.config['outlier_treatment']
+
+if treatment == 'none':
+return data
+
+result = data.copy()
+numeric_cols = result.select_dtypes(include=[np.number]).columns
+
+for col in numeric_cols:
+if treatment == 'clip':
+# Clip to 1st and 99th percentiles
+lower_bound = result[col].quantile(0.01)
+upper_bound = result[col].quantile(0.99)
+result[col] = result[col].clip(lower=lower_bound, upper=upper_bound)
+
+elif treatment == 'remove':
+# Remove rows with outliers (using IQR method)
+Q1 = result[col].quantile(0.25)
+Q3 = result[col].quantile(0.75)
+IQR = Q3 - Q1
+lower_bound = Q1 - 1.5 * IQR
+upper_bound = Q3 + 1.5 * IQR
+
+outlier_mask = (result[col] >= lower_bound) & (result[col] <= upper_bound)
+result = result[outlier_mask]
+
+return result
+
+def _create_sequences(self, data: pd.DataFrame) -> Dict[str, np.ndarray]:
+"""Create sequences for neural network training."""
+
+sequence_length = self.config['sequence_length']
+prediction_horizon = self.config['prediction_horizon']
+target_columns = self.config['target_columns']
+
+# Ensure we have enough data
+min_required_length = sequence_length + prediction_horizon
+if len(data) < min_required_length:
+raise ValueError(f"Data length ({len(data)}) insufficient for sequence_length "
+f"({sequence_length}) + prediction_horizon ({prediction_horizon})")
+
+# Prepare feature matrix
+feature_columns = [col for col in data.columns if col not in target_columns]
+
+X_sequences = []
+y_sequences = []
+
+# Create sequences
+for i in range(len(data) - sequence_length - prediction_horizon + 1):
+# Input sequence (features + targets)
+X_seq = data.iloc[i:i + sequence_length][feature_columns + target_columns].values
+X_sequences.append(X_seq)
+
+# Target sequence (only target columns)
+y_seq = data.iloc[i + sequence_length:i + sequence_length + prediction_horizon][target_columns].values
+y_sequences.append(y_seq)
+
+return {
+	'X': np.array(X_sequences),
+	'y': np.array(y_sequences),
+	'feature_names': feature_columns + target_columns,
+	'target_names': target_columns,
+	'sequence_length': sequence_length,
+	'prediction_horizon': prediction_horizon
+}
+
+def _get_state(self) -> Dict[str, Any]:
+"""Get component state for serialization."""
+return {
+	'scalers': self.scalers,
+	'feature_names': self.feature_names,
+	'cyclical_encoders': self.cyclical_encoders,
+	'trend_coefficients': self.trend_coefficients,
+	'data_stats': self.data_stats
+}
+
+def _set_state(self, state: Dict[str, Any]) -> None:
+"""Set component state from deserialization."""
+self.scalers = state['scalers']
+self.feature_names = state['feature_names']
+self.cyclical_encoders = state['cyclical_encoders']
+self.trend_coefficients = state['trend_coefficients']
+self.data_stats = state['data_stats']
+\end{lstlisting}
+\section{Pipeline Automation and Orchestration}
+\textbf{Automated Pipeline Builder:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/12.3%20Automated%20Pipeline%20Builder.py
+	}
+\end{marginfigure}
+
+
+\begin{lstlisting}[style=mypython]
+class AutomatedPipelineBuilder:
+"""
+Automated pipeline builder that selects and configures
+preprocessing components based on data characteristics.
+"""
+
+def __init__(self, model_type: str = 'auto'):
+self.model_type = model_type
+self.data_profile = {}
+self.recommended_components = []
+self.pipeline_config = {}
+
+def analyze_data(self, data: pd.DataFrame, target_column: str = None) -> Dict[str, Any]:
+"""Analyze data characteristics to inform pipeline decisions."""
+
+analysis = {
+	'basic_stats': self._get_basic_statistics(data),
+	'temporal_characteristics': self._analyze_temporal_patterns(data),
+	'data_quality': self._assess_data_quality(data),
+	'seasonality': self._detect_seasonality_patterns(data, target_column),
+	'stationarity': self._test_stationarity(data, target_column),
+	'distribution': self._analyze_distributions(data)
+}
+
+self.data_profile = analysis
+return analysis
+
+def recommend_pipeline(self, data: pd.DataFrame, target_column: str,
+model_type: str = None) -> TimeSeriesPreprocessingPipeline:
+"""Recommend optimal preprocessing pipeline based on data analysis."""
+
+if model_type:
+self.model_type = model_type
+
+# Analyze data if not done already
+if not self.data_profile:
+self.analyze_data(data, target_column)
+
+# Auto-detect model type if needed
+if self.model_type == 'auto':
+self.model_type = self._recommend_model_type()
+
+# Build pipeline based on analysis and model type
+pipeline = TimeSeriesPreprocessingPipeline(
+name=f"auto_pipeline_{self.model_type}",
+config={'model_type': self.model_type, 'target_column': target_column}
+)
+
+# Add components based on recommendations
+if self._needs_data_cleaning():
+pipeline.add_component(
+DataCleaningComponent(
+config=self._get_cleaning_config()
+)
+)
+
+if self._needs_outlier_treatment():
+pipeline.add_component(
+OutlierTreatmentComponent(
+config=self._get_outlier_config()
+),
+dependencies=['data_cleaning'] if self._needs_data_cleaning() else []
+)
+
+if self._needs_missing_value_imputation():
+pipeline.add_component(
+MissingValueImputationComponent(
+config=self._get_imputation_config()
+),
+dependencies=self._get_previous_component_names(pipeline)
+)
+
+# Model-specific components
+if self.model_type in ['arima', 'sarima']:
+pipeline.add_component(
+ARIMAPreprocessor(
+config=self._get_arima_config(target_column)
+),
+dependencies=self._get_previous_component_names(pipeline)
+)
+
+elif self.model_type in ['lstm', 'gru', 'neural_network']:
+pipeline.add_component(
+NeuralNetworkPreprocessor(
+config=self._get_nn_config(target_column)
+),
+dependencies=self._get_previous_component_names(pipeline)
+)
+
+elif self.model_type in ['random_forest', 'xgboost', 'lightgbm']:
+pipeline.add_component(
+MachineLearningPreprocessor(
+config=self._get_ml_config(target_column)
+),
+dependencies=self._get_previous_component_names(pipeline)
+)
+
+# Feature engineering components
+if self._needs_feature_engineering():
+pipeline.add_component(
+FeatureEngineeringComponent(
+config=self._get_feature_engineering_config()
+),
+dependencies=self._get_previous_component_names(pipeline)
+)
+
+return pipeline
+
+def _get_basic_statistics(self, data: pd.DataFrame) -> Dict[str, Any]:
+"""Get basic statistical summary of the data."""
+
+return {
+	'shape': data.shape,
+	'dtypes': data.dtypes.to_dict(),
+	'missing_values': data.isnull().sum().to_dict(),
+	'numeric_summary': data.describe().to_dict(),
+	'memory_usage': data.memory_usage(deep=True).sum(),
+	'duplicate_rows': data.duplicated().sum()
+}
+
+def _analyze_temporal_patterns(self, data: pd.DataFrame) -> Dict[str, Any]:
+"""Analyze temporal characteristics of the data."""
+
+temporal_analysis = {}
+
+# Check if there's a datetime column or index
+datetime_cols = data.select_dtypes(include=['datetime64']).columns.tolist()
+
+if isinstance(data.index, pd.DatetimeIndex):
+dt_index = data.index
+temporal_analysis['has_datetime_index'] = True
+elif datetime_cols:
+dt_index = pd.to_datetime(data[datetime_cols[0]])
+temporal_analysis['has_datetime_index'] = False
+temporal_analysis['datetime_column'] = datetime_cols[0]
+else:
+return {'has_temporal_info': False}
+
+# Analyze frequency
+temporal_analysis.update({
+	'has_temporal_info': True,
+	'frequency': pd.infer_freq(dt_index),
+	'time_span': dt_index.max() - dt_index.min(),
+	'data_points': len(dt_index),
+	'regular_intervals': self._check_regular_intervals(dt_index),
+	'gaps': self._detect_time_gaps(dt_index)
+})
+
+return temporal_analysis
+
+def _assess_data_quality(self, data: pd.DataFrame) -> Dict[str, Any]:
+"""Assess overall data quality."""
+
+numeric_data = data.select_dtypes(include=[np.number])
+
+quality_metrics = {
+	'completeness': 1 - (data.isnull().sum().sum() / (len(data) * len(data.columns))),
+	'uniqueness': data.nunique().sum() / len(data),
+	'consistency': self._check_data_consistency(data),
+	'outlier_ratio': self._estimate_outlier_ratio(numeric_data),
+	'data_types_consistent': self._check_dtype_consistency(data)
+}
+
+return quality_metrics
+
+def _detect_seasonality_patterns(self, data: pd.DataFrame, target_column: str) -> Dict[str, Any]:
+"""Detect seasonal patterns in the target variable."""
+
+if not target_column or target_column not in data.columns:
+return {'seasonality_detected': False}
+
+series = data[target_column].dropna()
+
+if len(series) < 50:  # Need sufficient data for seasonality detection
+return {'seasonality_detected': False, 'reason': 'insufficient_data'}
+
+seasonality_results = {}
+
+# Test common seasonal periods
+seasonal_periods = [7, 12, 24, 30, 52, 365] if len(series) > 365 else [7, 12, 24, 30]
+
+for period in seasonal_periods:
+if len(series) >= 2 * period:
+autocorr = series.autocorr(lag=period)
+seasonality_results[f'period_{period}'] = {
+	'autocorrelation': autocorr,
+	'significant': autocorr > 0.3
+}
+
+# Determine if any seasonality detected
+significant_periods = [
+period for period, result in seasonality_results.items()
+if result.get('significant', False)
+]
+
+return {
+	'seasonality_detected': len(significant_periods) > 0,
+	'seasonal_periods': significant_periods,
+	'detailed_results': seasonality_results
+}
+
+def _test_stationarity(self, data: pd.DataFrame, target_column: str) -> Dict[str, Any]:
+"""Test stationarity of the target variable."""
+
+if not target_column or target_column not in data.columns:
+return {'stationarity_tested': False}
+
+try:
+from statsmodels.tsa.stattools import adfuller
+
+series = data[target_column].dropna()
+
+if len(series) < 20:
+return {'stationarity_tested': False, 'reason': 'insufficient_data'}
+
+# Augmented Dickey-Fuller test
+adf_result = adfuller(series)
+
+return {
+	'stationarity_tested': True,
+	'is_stationary': adf_result[1] < 0.05,
+	'adf_statistic': adf_result[0],
+	'adf_p_value': adf_result[1],
+	'critical_values': adf_result[4]
+}
+
+except ImportError:
+return {'stationarity_tested': False, 'reason': 'statsmodels_not_available'}
+
+def _analyze_distributions(self, data: pd.DataFrame) -> Dict[str, Any]:
+"""Analyze distribution characteristics of numeric columns."""
+
+numeric_data = data.select_dtypes(include=[np.number])
+distribution_analysis = {}
+
+for col in numeric_data.columns:
+series = numeric_data[col].dropna()
+
+if len(series) > 0:
+distribution_analysis[col] = {
+	'skewness': series.skew(),
+	'kurtosis': series.kurtosis(),
+	'normality_likely': abs(series.skew()) < 1 and abs(series.kurtosis()) < 3,
+	'zero_values': (series == 0).sum(),
+	'negative_values': (series < 0).sum(),
+	'range': series.max() - series.min()
+}
+
+return distribution_analysis
+
+def _recommend_model_type(self) -> str:
+"""Recommend model type based on data characteristics."""
+
+data_size = self.data_profile['basic_stats']['shape'][0]
+has_seasonality = self.data_profile.get('seasonality', {}).get('seasonality_detected', False)
+is_stationary = self.data_profile.get('stationarity', {}).get('is_stationary', True)
+
+# Decision logic for model recommendation
+if data_size < 100:
+return 'simple_exponential_smoothing'
+elif data_size < 500:
+if has_seasonality:
+return 'sarima'
+else:
+return 'arima'
+elif data_size < 2000:
+return 'random_forest'
+else:
+return 'lstm'
+
+def _needs_data_cleaning(self) -> bool:
+"""Determine if data cleaning component is needed."""
+
+quality = self.data_profile.get('data_quality', {})
+completeness = quality.get('completeness', 1.0)
+
+return completeness < 0.95 or quality.get('outlier_ratio', 0) > 0.05
+
+def _needs_outlier_treatment(self) -> bool:
+"""Determine if outlier treatment is needed."""
+
+quality = self.data_profile.get('data_quality', {})
+return quality.get('outlier_ratio', 0) > 0.03
+
+def _needs_missing_value_imputation(self) -> bool:
+"""Determine if missing value imputation is needed."""
+
+basic_stats = self.data_profile.get('basic_stats', {})
+missing_values = basic_stats.get('missing_values', {})
+
+return any(count > 0 for count in missing_values.values())
+
+def _needs_feature_engineering(self) -> bool:
+"""Determine if feature engineering is needed."""
+
+# Feature engineering is generally beneficial for ML models
+return self.model_type in ['random_forest', 'xgboost', 'lightgbm', 'lstm', 'gru']
+
+def _get_previous_component_names(self, pipeline: TimeSeriesPreprocessingPipeline) -> List[str]:
+"""Get names of existing components in pipeline."""
+return [c.name for c in pipeline.components]
+
+# Configuration methods for different components
+def _get_cleaning_config(self) -> Dict[str, Any]:
+"""Get configuration for data cleaning component."""
+return {
+	'remove_duplicates': True,
+	'handle_missing_timestamps': True,
+	'validate_data_types': True
+}
+
+def _get_outlier_config(self) -> Dict[str, Any]:
+"""Get configuration for outlier treatment."""
+return {
+	'method': 'iqr',
+	'treatment': 'clip',
+	'threshold': 1.5
+}
+
+def _get_imputation_config(self) -> Dict[str, Any]:
+"""Get configuration for missing value imputation."""
+return {
+	'strategy': 'interpolate',
+	'method': 'linear'
+}
+
+def _get_arima_config(self, target_column: str) -> Dict[str, Any]:
+"""Get configuration for ARIMA preprocessor."""
+
+seasonality = self.data_profile.get('seasonality', {})
+seasonal_periods = []
+
+if seasonality.get('seasonality_detected'):
+seasonal_periods = [
+int(period.split('_')[1]) for period in seasonality.get('seasonal_periods', [])
+]
+
+return {
+	'target_column': target_column,
+	'seasonal_periods': seasonal_periods,
+	'log_transform': 'auto',
+	'max_differencing_order': 2
+}
+
+def _get_nn_config(self, target_column: str) -> Dict[str, Any]:
+"""Get configuration for neural network preprocessor."""
+
+data_size = self.data_profile['basic_stats']['shape'][0]
+
+# Adjust sequence length based on data size
+if data_size < 500:
+sequence_length = min(30, data_size // 10)
+elif data_size < 2000:
+sequence_length = 60
+else:
+sequence_length = 120
+
+return {
+	'target_columns': [target_column],
+	'sequence_length': sequence_length,
+	'prediction_horizon': 1,
+	'scaling_method': 'minmax',
+	'create_cyclical_features': True,
+	'add_trend_features': True
+}
+
+def _get_ml_config(self, target_column: str) -> Dict[str, Any]:
+"""Get configuration for machine learning preprocessor."""
+return {
+	'target_column': target_column,
+	'create_lag_features': True,
+	'max_lags': 10,
+	'create_rolling_features': True,
+	'rolling_windows': [3, 7, 14],
+	'scaling_method': 'standard'
+}
+
+def _get_feature_engineering_config(self) -> Dict[str, Any]:
+"""Get configuration for feature engineering."""
+return {
+	'create_temporal_features': True,
+	'create_interaction_features': False,
+	'polynomial_features': False,
+	'feature_selection': True,
+	'selection_method': 'mutual_info'
+}
+
+# Helper methods for data analysis
+def _check_regular_intervals(self, dt_index: pd.DatetimeIndex) -> bool:
+"""Check if time series has regular intervals."""
+
+if len(dt_index) < 3:
+return True
+
+intervals = dt_index.to_series().diff().dropna()
+mode_interval = intervals.mode()
+
+if len(mode_interval) == 0:
+return False
+
+# Check if most intervals match the mode
+regular_ratio = (intervals == mode_interval.iloc[0]).sum() / len(intervals)
+return regular_ratio > 0.8
+
+def _detect_time_gaps(self, dt_index: pd.DatetimeIndex) -> Dict[str, Any]:
+"""Detect gaps in time series."""
+
+if len(dt_index) < 2:
+return {'gaps_detected': False}
+
+intervals = dt_index.to_series().diff().dropna()
+
+if len(intervals) == 0:
+return {'gaps_detected': False}
+
+# Estimate expected interval
+expected_interval = intervals.mode().iloc[0] if len(intervals) > 0 else intervals.median()
+
+# Detect large gaps (more than 2x expected interval)
+large_gaps = intervals[intervals > 2 * expected_interval]
+
+return {
+	'gaps_detected': len(large_gaps) > 0,
+	'gap_count': len(large_gaps),
+	'largest_gap': large_gaps.max() if len(large_gaps) > 0 else pd.Timedelta(0),
+	'expected_interval': expected_interval
+}
+
+def _check_data_consistency(self, data: pd.DataFrame) -> float:
+"""Check consistency across data types and formats."""
+
+consistency_scores = []
+
+# Check numeric columns for consistent scale
+numeric_cols = data.select_dtypes(include=[np.number]).columns
+
+for col in numeric_cols:
+series = data[col].dropna()
+if len(series) > 0:
+# Check for consistent scale (coefficient of variation)
+cv = series.std() / abs(series.mean()) if series.mean() != 0 else 0
+# Lower CV indicates more consistent scale
+consistency_scores.append(max(0, 1 - min(cv, 1)))
+
+return np.mean(consistency_scores) if consistency_scores else 1.0
+
+def _estimate_outlier_ratio(self, numeric_data: pd.DataFrame) -> float:
+"""Estimate ratio of outliers in numeric data."""
+
+if numeric_data.empty:
+return 0.0
+
+outlier_ratios = []
+
+for col in numeric_data.columns:
+series = numeric_data[col].dropna()
+
+if len(series) > 4:
+Q1 = series.quantile(0.25)
+Q3 = series.quantile(0.75)
+IQR = Q3 - Q1
+
+lower_bound = Q1 - 1.5 * IQR
+upper_bound = Q3 + 1.5 * IQR
+
+outliers = ((series < lower_bound) | (series > upper_bound)).sum()
+outlier_ratio = outliers / len(series)
+outlier_ratios.append(outlier_ratio)
+
+return np.mean(outlier_ratios) if outlier_ratios else 0.0
+
+def _check_dtype_consistency(self, data: pd.DataFrame) -> bool:
+"""Check if data types are consistent and appropriate."""
+
+# Check if numeric columns contain string values
+for col in data.columns:
+if pd.api.types.is_numeric_dtype(data[col]):
+# Check if conversion to numeric would change the data
+try:
+converted = pd.to_numeric(data[col], errors='coerce')
+if converted.isna().sum() > data[col].isna().sum():
+return False
+except:
+return False
+
+return True
+\end{lstlisting}
+\section{Production Deployment and Monitoring}
+\textbf{Production Pipeline Wrapper:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/12.4%20Production%20Pipeline%20Wrapper.py
+	}
+\end{marginfigure}
+
+
+\begin{lstlisting}[style=mypython]
+class ProductionTimeSeriesPipeline:
+"""
+Production-ready wrapper for time series preprocessing pipelines
+with monitoring, logging, and error handling capabilities.
+"""
+
+def __init__(self, pipeline: TimeSeriesPreprocessingPipeline, 
+config: Dict[str, Any] = None):
+self.pipeline = pipeline
+self.config = config or {}
+
+# Production settings
+self.monitoring_enabled = self.config.get('monitoring_enabled', True)
+self.performance_tracking = self.config.get('performance_tracking', True)
+self.error_recovery = self.config.get('error_recovery', True)
+self.data_validation = self.config.get('data_validation', True)
+
+# Monitoring components
+self.performance_metrics = []
+self.error_log = []
+self.data_quality_history = []
+
+# Setup logging
+self.logger = logging.getLogger(f"ProductionPipeline.{pipeline.name}")
+
+# Performance thresholds
+self.performance_thresholds = {
+	'max_latency_seconds': self.config.get('max_latency_seconds', 30),
+	'min_throughput_records_per_second': self.config.get('min_throughput', 100),
+	'max_memory_usage_mb': self.config.get('max_memory_mb', 1000),
+	'min_data_quality_score': self.config.get('min_quality_score', 0.8)
+}
+
+def process_batch(self, data: pd.DataFrame, 
+batch_id: str = None) -> Dict[str, Any]:
+"""
+Process a batch of data with full production monitoring.
+"""
+
+batch_id = batch_id or f"batch_{pd.Timestamp.now().strftime('%Y%m%d_%H%M%S')}"
+start_time = pd.Timestamp.now()
+
+self.logger.info(f"Starting batch processing: {batch_id}")
+
+# Initialize result structure
+result = {
+	'batch_id': batch_id,
+	'status': 'processing',
+	'start_time': start_time,
+	'input_shape': data.shape,
+	'transformed_data': None,
+	'processing_time': None,
+	'errors': [],
+	'warnings': [],
+	'quality_metrics': {},
+	'performance_metrics': {}
+}
+
+try:
+# 1. Input validation
+if self.data_validation:
+validation_result = self._validate_input_data(data)
+
+if not validation_result['is_valid']:
+result['status'] = 'failed'
+result['errors'].extend(validation_result['errors'])
+return result
+
+result['warnings'].extend(validation_result.get('warnings', []))
+
+# 2. Memory usage check
+memory_usage_mb = self._get_memory_usage_mb()
+
+if memory_usage_mb > self.performance_thresholds['max_memory_usage_mb']:
+warning_msg = f"High memory usage: {memory_usage_mb}MB"
+result['warnings'].append(warning_msg)
+self.logger.warning(warning_msg)
+
+# 3. Process data through pipeline
+transformed_data = self.pipeline.transform(data)
+
+# 4. Calculate processing metrics
+end_time = pd.Timestamp.now()
+processing_time = (end_time - start_time).total_seconds()
+throughput = len(data) / processing_time if processing_time > 0 else 0
+
+# 5. Performance validation
+performance_issues = self._validate_performance(processing_time, throughput)
+result['warnings'].extend(performance_issues)
+
+# 6. Data quality assessment
+if self.monitoring_enabled:
+quality_metrics = self._assess_output_quality(transformed_data)
+result['quality_metrics'] = quality_metrics
+
+if quality_metrics['overall_score'] < self.performance_thresholds['min_data_quality_score']:
+warning_msg = f"Low data quality score: {quality_metrics['overall_score']:.3f}"
+result['warnings'].append(warning_msg)
+
+# 7. Update result with success
+result.update({
+	'status': 'completed',
+	'end_time': end_time,
+	'processing_time': processing_time,
+	'transformed_data': transformed_data,
+	'output_shape': transformed_data.shape if hasattr(transformed_data, 'shape') else None,
+	'performance_metrics': {
+		'processing_time_seconds': processing_time,
+		'throughput_records_per_second': throughput,
+		'memory_usage_mb': memory_usage_mb
+	}
+})
+
+self.logger.info(f"Batch {batch_id} completed successfully in {processing_time:.2f}s")
+
+except Exception as e:
+# Error handling
+error_msg = f"Pipeline processing failed: {str(e)}"
+result['status'] = 'failed'
+result['errors'].append(error_msg)
+result['end_time'] = pd.Timestamp.now()
+result['processing_time'] = (result['end_time'] - start_time).total_seconds()
+
+self.logger.error(f"Batch {batch_id} failed: {error_msg}")
+
+# Error recovery attempt if enabled
+if self.error_recovery:
+recovery_result = self._attempt_error_recovery(data, str(e))
+result['recovery_attempted'] = recovery_result
+
+# 8. Update monitoring history
+if self.performance_tracking:
+self._update_performance_history(result)
+
+return result
+
+def process_stream(self, data_stream, batch_size: int = 1000, 
+max_batches: int = None) -> Generator[Dict[str, Any], None, None]:
+"""
+Process streaming data in batches.
+"""
+
+batch_count = 0
+current_batch = []
+
+for record in data_stream:
+current_batch.append(record)
+
+# Process when batch is full
+if len(current_batch) >= batch_size:
+batch_df = pd.DataFrame(current_batch)
+batch_result = self.process_batch(
+batch_df, 
+batch_id=f"stream_batch_{batch_count}"
+)
+
+yield batch_result
+
+# Reset for next batch
+current_batch = []
+batch_count += 1
+
+# Check max batches limit
+if max_batches and batch_count >= max_batches:
+break
+
+# Process remaining records
+if current_batch:
+batch_df = pd.DataFrame(current_batch)
+batch_result = self.process_batch(
+batch_df, 
+batch_id=f"stream_batch_{batch_count}_final"
+)
+yield batch_result
+
+def _validate_input_data(self, data: pd.DataFrame) -> Dict[str, Any]:
+"""Validate input data meets pipeline requirements."""
+
+validation_result = {
+	'is_valid': True,
+	'errors': [],
+	'warnings': []
+}
+
+# Check basic requirements
+if data.empty:
+validation_result['is_valid'] = False
+validation_result['errors'].append("Input data is empty")
+return validation_result
+
+# Check expected schema if available
+expected_schema = self.pipeline.metadata.get('input_schema')
+
+if expected_schema:
+expected_columns = expected_schema.get('columns', [])
+missing_columns = set(expected_columns) - set(data.columns)
+
+if missing_columns:
+validation_result['is_valid'] = False
+validation_result['errors'].append(f"Missing required columns: {missing_columns}")
+
+# Check data types
+expected_dtypes = expected_schema.get('dtypes', {})
+for col, expected_dtype in expected_dtypes.items():
+if col in data.columns and str(data[col].dtype) != expected_dtype:
+validation_result['warnings'].append(
+f"Column '{col}' has dtype {data[col].dtype}, expected {expected_dtype}"
+)
+
+# Check for excessive missing values
+missing_ratio = data.isnull().sum().sum() / (len(data) * len(data.columns))
+if missing_ratio > 0.5:
+validation_result['warnings'].append(
+f"High missing value ratio: {missing_ratio:.1%}"
+)
+
+return validation_result
+
+def _validate_performance(self, processing_time: float, 
+throughput: float) -> List[str]:
+"""Validate processing performance against thresholds."""
+
+issues = []
+
+# Check latency
+if processing_time > self.performance_thresholds['max_latency_seconds']:
+issues.append(
+f"High latency: {processing_time:.2f}s > "
+f"{self.performance_thresholds['max_latency_seconds']}s"
+)
+
+# Check throughput
+min_throughput = self.performance_thresholds['min_throughput_records_per_second']
+if throughput < min_throughput:
+issues.append(
+f"Low throughput: {throughput:.1f} records/s < {min_throughput} records/s"
+)
+
+return issues
+
+def _assess_output_quality(self, output_data) -> Dict[str, Any]:
+"""Assess quality of output data."""
+
+if isinstance(output_data, pd.DataFrame):
+# Standard DataFrame quality assessment
+completeness = 1 - (output_data.isnull().sum().sum() / 
+(len(output_data) * len(output_data.columns)))
+
+# Check for infinite or extreme values
+numeric_cols = output_data.select_dtypes(include=[np.number]).columns
+validity_scores = []
+
+for col in numeric_cols:
+col_data = output_data[col]
+finite_ratio = np.isfinite(col_data).sum() / len(col_data)
+validity_scores.append(finite_ratio)
+
+validity = np.mean(validity_scores) if validity_scores else 1.0
+
+return {
+	'overall_score': (completeness + validity) / 2,
+	'completeness': completeness,
+	'validity': validity,
+	'output_shape': output_data.shape
+}
+
+elif isinstance(output_data, dict):
+# Handle structured output (e.g., from neural network preprocessor)
+return {
+	'overall_score': 1.0,  # Assume good quality for structured output
+	'output_type': 'structured',
+	'output_keys': list(output_data.keys())
+}
+
+else:
+return {
+	'overall_score': 0.5,  # Unknown format
+	'output_type': str(type(output_data))
+}
+
+def _attempt_error_recovery(self, data: pd.DataFrame, error_msg: str) -> Dict[str, Any]:
+"""Attempt to recover from processing errors."""
+
+recovery_result = {
+	'attempted': True,
+	'successful': False,
+	'strategy': None,
+	'message': None
+}
+
+try:
+# Strategy 1: Try with smaller data sample
+if len(data) > 1000:
+sample_data = data.sample(n=min(1000, len(data) // 2))
+sample_result = self.pipeline.transform(sample_data)
+
+recovery_result.update({
+	'successful': True,
+	'strategy': 'data_sampling',
+	'message': f'Processed sample of {len(sample_data)} records',
+	'sample_result': sample_result
+})
+
+return recovery_result
+
+except Exception as recovery_error:
+recovery_result['message'] = f'Recovery failed: {str(recovery_error)}'
+
+return recovery_result
+
+def _update_performance_history(self, batch_result: Dict[str, Any]) -> None:
+"""Update performance monitoring history."""
+
+performance_record = {
+	'timestamp': batch_result['start_time'],
+	'batch_id': batch_result['batch_id'],
+	'status': batch_result['status'],
+	'processing_time': batch_result.get('processing_time'),
+	'input_records': batch_result['input_shape'][0] if batch_result['input_shape'] else 0,
+	'quality_score': batch_result.get('quality_metrics', {}).get('overall_score'),
+	'error_count': len(batch_result.get('errors', [])),
+	'warning_count': len(batch_result.get('warnings', []))
+}
+
+self.performance_metrics.append(performance_record)
+
+# Keep only recent history (last 1000 records)
+if len(self.performance_metrics) > 1000:
+self.performance_metrics = self.performance_metrics[-1000:]
+
+def _get_memory_usage_mb(self) -> float:
+"""Get current memory usage in MB."""
+
+try:
+import psutil
+process = psutil.Process()
+return process.memory_info().rss / 1024 / 1024
+except ImportError:
+# Fallback: estimate based on pipeline size
+return 100.0  # Default assumption
+
+def get_performance_summary(self, last_n_batches: int = 100) -> Dict[str, Any]:
+"""Get performance summary for recent batches."""
+
+if not self.performance_metrics:
+return {'status': 'no_data'}
+
+recent_metrics = self.performance_metrics[-last_n_batches:]
+successful_batches = [m for m in recent_metrics if m['status'] == 'completed']
+
+if not successful_batches:
+return {'status': 'no_successful_batches'}
+
+processing_times = [m['processing_time'] for m in successful_batches if m['processing_time']]
+quality_scores = [m['quality_score'] for m in successful_batches if m['quality_score']]
+
+return {
+	'total_batches': len(recent_metrics),
+	'successful_batches': len(successful_batches),
+	'success_rate': len(successful_batches) / len(recent_metrics),
+	'avg_processing_time': np.mean(processing_times) if processing_times else None,
+	'avg_quality_score': np.mean(quality_scores) if quality_scores else None,
+	'error_rate': sum(m['error_count'] for m in recent_metrics) / len(recent_metrics),
+	'warning_rate': sum(m['warning_count'] for m in recent_metrics) / len(recent_metrics)
+}
+
+def export_monitoring_data(self, filepath: str) -> None:
+"""Export monitoring data for analysis."""
+
+monitoring_data = {
+	'performance_metrics': self.performance_metrics,
+	'error_log': self.error_log,
+	'pipeline_metadata': self.pipeline.get_pipeline_summary(),
+	'config': self.config,
+	'export_timestamp': pd.Timestamp.now()
+}
+
+import json
+with open(filepath, 'w') as f:
+json.dump(monitoring_data, f, default=str, indent=2)
+
+self.logger.info(f"Monitoring data exported to {filepath}")
+	
+\end{lstlisting}
+\par This comprehensive pipeline framework provides:
+
+\begin{enumerate}
+	\item \textbf{Modular Architecture:} Reusable, composable components with dependency management
+
+\item \textbf{Model-Specific Preprocessing:} Specialized processors for different model types
+
+\item \textbf{Automated Pipeline Building:} Intelligent component selection based on data analysis
+
+\item \textbf{Production Readiness:} Monitoring, error handling, and performance tracking
+\end{enumerate}
+\par The framework enables data scientists and engineers to build robust, scalable preprocessing pipelines that can handle the complexities of real-world time series data while maintaining high performance and reliability in production environments.

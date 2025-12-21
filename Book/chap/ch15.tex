@@ -1,0 +1,1535 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{Comprehensive Evaluation Frameworks and Performance Assessment}
+\par Effective evaluation of time series forecasting models requires sophisticated frameworks that address the unique challenges of temporal data, business objectives, and production deployment considerations. This chapter presents comprehensive methodologies for assessing model performance, from fundamental metrics to advanced statistical testing and business impact evaluation.
+\section{Comprehensive Evaluation Metrics Framework}
+\textbf{Scale-Dependent and Scale-Independent Metrics Advanced Metrics Implementation:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/15.1%20Advanced%20Metrics%20Implementation.py
+	}
+\end{marginfigure}
+
+\begin{lstlisting}[style=mypython]
+import numpy as np
+import pandas as pd
+from typing import Dict, List, Optional, Union, Tuple, Callable
+from scipy import stats
+from sklearn.metrics import mean_absolute_error, mean_squared_error
+import warnings
+from abc import ABC, abstractmethod
+
+class TimeSeriesEvaluationFramework:
+"""
+Comprehensive framework for time series forecasting evaluation
+supporting multiple metrics, statistical testing, and business impact assessment.
+"""
+
+def __init__(self, metrics_config: Optional[Dict[str, Dict]] = None):
+"""
+Initialize evaluation framework with configurable metrics.
+
+Args:
+metrics_config: Configuration for metrics and their parameters
+"""
+
+self.metrics_config = metrics_config or self._default_metrics_config()
+self.metric_calculators = self._initialize_metrics()
+self.evaluation_history = []
+self.statistical_tests = StatisticalTestSuite()
+self.business_evaluator = BusinessImpactEvaluator()
+
+def _default_metrics_config(self) -> Dict[str, Dict]:
+"""Default configuration for evaluation metrics."""
+return {
+	'scale_dependent': {
+		'MAE': {'robust_outliers': True, 'weight_recent': False},
+		'MSE': {'robust_outliers': False, 'weight_recent': False},
+		'RMSE': {'robust_outliers': False, 'weight_recent': False},
+		'WAPE': {'aggregate_first': True}
+	},
+	'scale_independent': {
+		'MAPE': {'handle_zeros': 'epsilon', 'epsilon': 1e-10},
+		'sMAPE': {'version': 'symmetric'},
+		'MASE': {'seasonal_period': 1, 'seasonal_test': True},
+		'RMSSE': {'seasonal_period': 1}
+	},
+	'probabilistic': {
+		'QuantileLoss': {'quantiles': [0.1, 0.5, 0.9]},
+		'CRPS': {'method': 'exact'},
+		'LogScore': {'handle_negatives': True}
+	},
+	'distribution_based': {
+		'KL_Divergence': {'bins': 50},
+		'Wasserstein': {'order': 1},
+		'Energy_Distance': {}
+	}
+}
+
+def _initialize_metrics(self) -> Dict[str, Callable]:
+"""Initialize metric calculator functions."""
+return {
+	# Scale-dependent metrics
+	'MAE': self._calculate_mae,
+	'MSE': self._calculate_mse,
+	'RMSE': self._calculate_rmse,
+	'WAPE': self._calculate_wape,
+	
+	# Scale-independent metrics
+	'MAPE': self._calculate_mape,
+	'sMAPE': self._calculate_smape,
+	'MASE': self._calculate_mase,
+	'RMSSE': self._calculate_rmsse,
+	
+	# Probabilistic metrics
+	'QuantileLoss': self._calculate_quantile_loss,
+	'CRPS': self._calculate_crps,
+	'LogScore': self._calculate_log_score,
+	
+	# Distribution-based metrics
+	'KL_Divergence': self._calculate_kl_divergence,
+	'Wasserstein': self._calculate_wasserstein,
+	'Energy_Distance': self._calculate_energy_distance
+}
+
+def evaluate_forecasts(self, actual: np.ndarray, predicted: np.ndarray,
+historical_data: Optional[np.ndarray] = None,
+prediction_intervals: Optional[Dict[str, np.ndarray]] = None,
+business_context: Optional[Dict] = None) -> Dict[str, float]:
+"""
+Comprehensive evaluation of forecasts using multiple metrics.
+
+Args:
+actual: Actual observed values
+predicted: Point predictions
+historical_data: Historical data for scaled metrics
+prediction_intervals: Probabilistic prediction intervals
+business_context: Business context for impact evaluation
+
+Returns:
+Dictionary of evaluation metrics
+"""
+
+results = {}
+
+# Validate inputs
+actual, predicted = self._validate_inputs(actual, predicted)
+
+# Calculate scale-dependent metrics
+scale_dependent = self._calculate_scale_dependent_metrics(actual, predicted)
+results.update(scale_dependent)
+
+# Calculate scale-independent metrics
+if historical_data is not None:
+scale_independent = self._calculate_scale_independent_metrics(
+actual, predicted, historical_data
+)
+results.update(scale_independent)
+
+# Calculate probabilistic metrics
+if prediction_intervals is not None:
+probabilistic = self._calculate_probabilistic_metrics(
+actual, predicted, prediction_intervals
+)
+results.update(probabilistic)
+
+# Calculate business impact metrics
+if business_context is not None:
+business_metrics = self.business_evaluator.evaluate_business_impact(
+actual, predicted, business_context
+)
+results.update(business_metrics)
+
+# Store evaluation history
+self.evaluation_history.append({
+	'timestamp': pd.Timestamp.now(),
+	'metrics': results.copy(),
+	'sample_size': len(actual)
+})
+
+return results
+
+def _calculate_scale_dependent_metrics(self, actual: np.ndarray, 
+predicted: np.ndarray) -> Dict[str, float]:
+"""Calculate scale-dependent metrics."""
+
+metrics = {}
+
+for metric_name in self.metrics_config['scale_dependent']:
+try:
+value = self.metric_calculators[metric_name](actual, predicted)
+metrics[metric_name] = value
+except Exception as e:
+warnings.warn(f"Failed to calculate {metric_name}: {str(e)}")
+metrics[metric_name] = np.nan
+
+return metrics
+
+def _calculate_scale_independent_metrics(self, actual: np.ndarray, 
+predicted: np.ndarray,
+historical_data: np.ndarray) -> Dict[str, float]:
+"""Calculate scale-independent metrics."""
+
+metrics = {}
+
+for metric_name in self.metrics_config['scale_independent']:
+try:
+if metric_name in ['MASE', 'RMSSE']:
+value = self.metric_calculators[metric_name](
+actual, predicted, historical_data
+)
+else:
+value = self.metric_calculators[metric_name](actual, predicted)
+metrics[metric_name] = value
+except Exception as e:
+warnings.warn(f"Failed to calculate {metric_name}: {str(e)}")
+metrics[metric_name] = np.nan
+
+return metrics
+
+def _calculate_probabilistic_metrics(self, actual: np.ndarray, 
+predicted: np.ndarray,
+prediction_intervals: Dict[str, np.ndarray]) -> Dict[str, float]:
+"""Calculate probabilistic forecasting metrics."""
+
+metrics = {}
+
+# Interval coverage
+for interval_name, bounds in prediction_intervals.items():
+if bounds.shape[1] == 2:  # Lower and upper bounds
+coverage = self._calculate_interval_coverage(
+actual, bounds[:, 0], bounds[:, 1]
+)
+metrics[f'Coverage_{interval_name}'] = coverage
+
+# Interval width
+width = np.mean(bounds[:, 1] - bounds[:, 0])
+metrics[f'Width_{interval_name}'] = width
+
+# Quantile loss if available
+if 'quantiles' in prediction_intervals:
+quantile_loss = self._calculate_quantile_loss(
+actual, predicted, prediction_intervals['quantiles']
+)
+metrics['QuantileLoss'] = quantile_loss
+
+return metrics
+
+# Metric calculation methods
+def _calculate_mae(self, actual: np.ndarray, predicted: np.ndarray) -> float:
+"""Calculate Mean Absolute Error."""
+config = self.metrics_config['scale_dependent']['MAE']
+
+errors = np.abs(actual - predicted)
+
+if config.get('robust_outliers', False):
+# Use median instead of mean for robustness
+return float(np.median(errors))
+
+if config.get('weight_recent', False):
+# Weight recent observations more heavily
+weights = np.linspace(0.5, 1.0, len(errors))
+return float(np.average(errors, weights=weights))
+
+return float(np.mean(errors))
+
+def _calculate_mse(self, actual: np.ndarray, predicted: np.ndarray) -> float:
+"""Calculate Mean Squared Error."""
+return float(np.mean((actual - predicted) ** 2))
+
+def _calculate_rmse(self, actual: np.ndarray, predicted: np.ndarray) -> float:
+"""Calculate Root Mean Squared Error."""
+return float(np.sqrt(self._calculate_mse(actual, predicted)))
+
+def _calculate_wape(self, actual: np.ndarray, predicted: np.ndarray) -> float:
+"""Calculate Weighted Absolute Percentage Error."""
+config = self.metrics_config['scale_dependent']['WAPE']
+
+if config.get('aggregate_first', True):
+# Aggregate then calculate percentage
+return float(np.sum(np.abs(actual - predicted)) / np.sum(np.abs(actual)))
+else:
+# Calculate percentage then aggregate
+with np.errstate(divide='ignore', invalid='ignore'):
+ape = np.abs((actual - predicted) / actual)
+return float(np.nanmean(ape))
+
+def _calculate_mape(self, actual: np.ndarray, predicted: np.ndarray) -> float:
+"""Calculate Mean Absolute Percentage Error with zero handling."""
+config = self.metrics_config['scale_independent']['MAPE']
+
+with np.errstate(divide='ignore', invalid='ignore'):
+if config['handle_zeros'] == 'epsilon':
+# Add small epsilon to avoid division by zero
+denominator = np.where(actual == 0, config['epsilon'], actual)
+ape = np.abs((actual - predicted) / denominator)
+elif config['handle_zeros'] == 'skip':
+# Skip zero values
+non_zero_mask = actual != 0
+if not np.any(non_zero_mask):
+return np.nan
+ape = np.abs((actual[non_zero_mask] - predicted[non_zero_mask]) / 
+actual[non_zero_mask])
+else:
+ape = np.abs((actual - predicted) / actual)
+
+return float(np.nanmean(ape) * 100)
+
+def _calculate_smape(self, actual: np.ndarray, predicted: np.ndarray) -> float:
+"""Calculate Symmetric Mean Absolute Percentage Error."""
+
+numerator = np.abs(actual - predicted)
+denominator = (np.abs(actual) + np.abs(predicted)) / 2
+
+with np.errstate(divide='ignore', invalid='ignore'):
+smape = numerator / denominator
+
+return float(np.nanmean(smape) * 100)
+
+def _calculate_mase(self, actual: np.ndarray, predicted: np.ndarray,
+historical_data: np.ndarray) -> float:
+"""Calculate Mean Absolute Scaled Error."""
+config = self.metrics_config['scale_independent']['MASE']
+seasonal_period = config['seasonal_period']
+
+# Calculate MAE of predictions
+mae_pred = np.mean(np.abs(actual - predicted))
+
+# Calculate MAE of seasonal naive forecast on historical data
+if len(historical_data) > seasonal_period:
+naive_errors = np.abs(
+historical_data[seasonal_period:] - historical_data[:-seasonal_period]
+)
+mae_naive = np.mean(naive_errors)
+
+if mae_naive == 0:
+return np.inf if mae_pred > 0 else np.nan
+
+return float(mae_pred / mae_naive)
+else:
+warnings.warn("Insufficient historical data for MASE calculation")
+return np.nan
+
+def _calculate_rmsse(self, actual: np.ndarray, predicted: np.ndarray,
+historical_data: np.ndarray) -> float:
+"""Calculate Root Mean Squared Scaled Error."""
+config = self.metrics_config['scale_independent']['RMSSE']
+seasonal_period = config['seasonal_period']
+
+# Calculate RMSE of predictions
+rmse_pred = np.sqrt(np.mean((actual - predicted) ** 2))
+
+# Calculate RMSE of seasonal naive forecast on historical data
+if len(historical_data) > seasonal_period:
+naive_errors = (
+historical_data[seasonal_period:] - historical_data[:-seasonal_period]
+) ** 2
+rmse_naive = np.sqrt(np.mean(naive_errors))
+
+if rmse_naive == 0:
+return np.inf if rmse_pred > 0 else np.nan
+
+return float(rmse_pred / rmse_naive)
+else:
+warnings.warn("Insufficient historical data for RMSSE calculation")
+return np.nan
+
+def _calculate_interval_coverage(self, actual: np.ndarray, 
+lower: np.ndarray, upper: np.ndarray) -> float:
+"""Calculate prediction interval coverage."""
+
+coverage = np.mean((actual >= lower) & (actual <= upper))
+return float(coverage)
+
+def _calculate_quantile_loss(self, actual: np.ndarray, predicted: np.ndarray,
+quantile_predictions: Optional[Dict] = None) -> float:
+"""Calculate quantile loss for probabilistic forecasts."""
+
+if quantile_predictions is None:
+# Assume median prediction
+quantiles = [0.5]
+predictions = {'0.5': predicted}
+else:
+quantiles = list(quantile_predictions.keys())
+predictions = quantile_predictions
+
+total_loss = 0.0
+
+for q_str in quantiles:
+q = float(q_str)
+q_pred = predictions[q_str]
+
+errors = actual - q_pred
+loss = np.maximum(q * errors, (q - 1) * errors)
+total_loss += np.mean(loss)
+
+return float(total_loss / len(quantiles))
+
+def _calculate_crps(self, actual: np.ndarray, predicted: np.ndarray,
+prediction_intervals: Optional[Dict] = None) -> float:
+"""Calculate Continuous Ranked Probability Score."""
+
+# Simplified CRPS calculation - in practice, this would need
+# full distributional forecasts
+if prediction_intervals is None:
+# Use point forecast assumption
+return float(np.mean(np.abs(actual - predicted)))
+
+# More sophisticated CRPS calculation would go here
+return np.nan
+
+def _validate_inputs(self, actual: np.ndarray, 
+predicted: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+"""Validate and preprocess inputs."""
+
+actual = np.asarray(actual)
+predicted = np.asarray(predicted)
+
+if actual.shape != predicted.shape:
+raise ValueError(f"Shape mismatch: actual {actual.shape}, predicted {predicted.shape}")
+
+if len(actual) == 0:
+raise ValueError("Empty arrays provided")
+
+return actual, predicted
+
+
+class StatisticalTestSuite:
+"""Suite of statistical tests for time series model comparison."""
+
+def __init__(self):
+self.test_results_history = []
+
+def diebold_mariano_test(self, errors1: np.ndarray, errors2: np.ndarray,
+h: int = 1, alternative: str = 'two-sided') -> Dict[str, float]:
+"""
+Diebold-Mariano test for comparing forecast accuracy.
+
+Args:
+errors1: Forecast errors from model 1
+errors2: Forecast errors from model 2
+h: Forecast horizon
+alternative: 'two-sided', 'less', or 'greater'
+
+Returns:
+Dictionary with test statistic and p-value
+"""
+
+if len(errors1) != len(errors2):
+raise ValueError("Error arrays must have same length")
+
+# Calculate loss differential
+d = errors1**2 - errors2**2
+
+# Mean of loss differential
+d_mean = np.mean(d)
+
+# Variance of loss differential (with HAC correction for h > 1)
+if h == 1:
+d_var = np.var(d, ddof=1)
+else:
+# Newey-West HAC estimator
+d_var = self._newey_west_variance(d, h-1)
+
+# Test statistic
+if d_var == 0:
+dm_stat = np.inf if d_mean != 0 else 0
+else:
+dm_stat = d_mean / np.sqrt(d_var / len(d))
+
+# P-value calculation
+if alternative == 'two-sided':
+p_value = 2 * (1 - stats.norm.cdf(np.abs(dm_stat)))
+elif alternative == 'less':
+p_value = stats.norm.cdf(dm_stat)
+else:  # 'greater'
+p_value = 1 - stats.norm.cdf(dm_stat)
+
+result = {
+	'statistic': float(dm_stat),
+	'p_value': float(p_value),
+	'alternative': alternative,
+	'method': 'Diebold-Mariano Test'
+}
+
+self.test_results_history.append(result)
+
+return result
+
+def _newey_west_variance(self, series: np.ndarray, lags: int) -> float:
+"""Calculate Newey-West HAC variance estimator."""
+
+n = len(series)
+series_centered = series - np.mean(series)
+
+# Zero lag
+variance = np.sum(series_centered**2) / n
+
+# Add lag terms
+for lag in range(1, lags + 1):
+gamma = np.sum(series_centered[lag:] * series_centered[:-lag]) / n
+weight = 1 - lag / (lags + 1)  # Bartlett kernel
+variance += 2 * weight * gamma
+
+return variance
+
+def wilcoxon_signed_rank_test(self, errors1: np.ndarray, 
+errors2: np.ndarray) -> Dict[str, float]:
+"""
+Wilcoxon signed-rank test for non-parametric comparison.
+"""
+
+differences = errors1**2 - errors2**2
+
+# Remove zeros
+differences = differences[differences != 0]
+
+if len(differences) == 0:
+return {'statistic': 0, 'p_value': 1.0, 'method': 'Wilcoxon Signed-Rank'}
+
+statistic, p_value = stats.wilcoxon(differences)
+
+return {
+	'statistic': float(statistic),
+	'p_value': float(p_value),
+	'method': 'Wilcoxon Signed-Rank Test'
+}
+
+def superior_predictive_ability_test(self, benchmark_errors: np.ndarray,
+*alternative_errors: np.ndarray,
+bootstrap_samples: int = 1000) -> Dict[str, float]:
+"""
+Superior Predictive Ability (SPA) test using bootstrap.
+"""
+
+n_models = len(alternative_errors)
+n_obs = len(benchmark_errors)
+
+# Calculate loss differentials
+loss_diffs = []
+for alt_errors in alternative_errors:
+diff = benchmark_errors**2 - alt_errors**2
+loss_diffs.append(diff)
+
+loss_diffs = np.array(loss_diffs)
+
+# Original test statistic
+mean_diffs = np.mean(loss_diffs, axis=1)
+max_stat = np.max(mean_diffs)
+
+# Bootstrap procedure
+bootstrap_stats = []
+
+for _ in range(bootstrap_samples):
+# Resample indices
+indices = np.random.choice(n_obs, n_obs, replace=True)
+bootstrap_diffs = loss_diffs[:, indices]
+
+# Recenter around original means
+bootstrap_diffs_centered = bootstrap_diffs - np.mean(bootstrap_diffs, axis=1, keepdims=True) + mean_diffs.reshape(-1, 1)
+
+bootstrap_means = np.mean(bootstrap_diffs_centered, axis=1)
+bootstrap_max = np.max(bootstrap_means)
+bootstrap_stats.append(bootstrap_max)
+
+# P-value
+p_value = np.mean(np.array(bootstrap_stats) >= max_stat)
+
+return {
+	'statistic': float(max_stat),
+	'p_value': float(p_value),
+	'method': 'Superior Predictive Ability Test',
+	'bootstrap_samples': bootstrap_samples
+}
+
+
+class BusinessImpactEvaluator:
+"""Evaluator for business impact and ROI of forecasting models."""
+
+def __init__(self):
+self.impact_models = {
+	'inventory_cost': self._calculate_inventory_impact,
+	'service_level': self._calculate_service_level_impact,
+	'revenue_impact': self._calculate_revenue_impact,
+	'operational_efficiency': self._calculate_operational_impact
+}
+
+def evaluate_business_impact(self, actual: np.ndarray, predicted: np.ndarray,
+business_context: Dict) -> Dict[str, float]:
+"""
+Evaluate business impact of forecasting performance.
+
+Args:
+actual: Actual values
+predicted: Predicted values
+business_context: Business parameters and constraints
+
+Returns:
+Dictionary of business impact metrics
+"""
+
+impact_metrics = {}
+
+# Calculate basic forecast errors
+errors = predicted - actual
+abs_errors = np.abs(errors)
+
+# Inventory impact
+if 'inventory_parameters' in business_context:
+inventory_impact = self._calculate_inventory_impact(
+errors, business_context['inventory_parameters']
+)
+impact_metrics.update(inventory_impact)
+
+# Service level impact
+if 'service_parameters' in business_context:
+service_impact = self._calculate_service_level_impact(
+errors, business_context['service_parameters']
+)
+impact_metrics.update(service_impact)
+
+# Revenue impact
+if 'revenue_parameters' in business_context:
+revenue_impact = self._calculate_revenue_impact(
+errors, actual, business_context['revenue_parameters']
+)
+impact_metrics.update(revenue_impact)
+
+# ROI calculation
+if 'cost_parameters' in business_context:
+roi_metrics = self._calculate_roi_metrics(
+impact_metrics, business_context['cost_parameters']
+)
+impact_metrics.update(roi_metrics)
+
+return impact_metrics
+
+def _calculate_inventory_impact(self, errors: np.ndarray, 
+params: Dict) -> Dict[str, float]:
+"""Calculate inventory-related business impact."""
+
+holding_cost_per_unit = params.get('holding_cost_per_unit', 1.0)
+stockout_cost_per_unit = params.get('stockout_cost_per_unit', 10.0)
+
+# Overforecasting leads to excess inventory
+overforecast_cost = np.sum(np.maximum(errors, 0)) * holding_cost_per_unit
+
+# Underforecasting leads to stockouts
+underforecast_cost = np.sum(np.maximum(-errors, 0)) * stockout_cost_per_unit
+
+total_inventory_cost = overforecast_cost + underforecast_cost
+
+return {
+	'inventory_holding_cost': float(overforecast_cost),
+	'stockout_cost': float(underforecast_cost),
+	'total_inventory_cost': float(total_inventory_cost)
+}
+
+def _calculate_service_level_impact(self, errors: np.ndarray,
+params: Dict) -> Dict[str, float]:
+"""Calculate service level impact."""
+
+target_service_level = params.get('target_service_level', 0.95)
+
+# Service level is percentage of periods without stockouts
+# (assuming stockout when actual > predicted)
+stockouts = np.sum(errors < 0)
+achieved_service_level = 1 - (stockouts / len(errors))
+
+service_level_gap = target_service_level - achieved_service_level
+
+return {
+	'achieved_service_level': float(achieved_service_level),
+	'service_level_gap': float(service_level_gap),
+	'stockout_frequency': float(stockouts / len(errors))
+}
+
+def _calculate_revenue_impact(self, errors: np.ndarray, actual: np.ndarray,
+params: Dict) -> Dict[str, float]:
+"""Calculate revenue impact of forecast errors."""
+
+unit_price = params.get('unit_price', 1.0)
+demand_elasticity = params.get('demand_elasticity', -0.5)
+
+# Revenue loss from stockouts (lost sales)
+stockout_units = np.maximum(-errors, 0)
+lost_revenue = np.sum(stockout_units) * unit_price
+
+# Revenue from actual sales
+total_revenue = np.sum(actual) * unit_price
+
+# Revenue loss percentage
+revenue_loss_pct = lost_revenue / total_revenue if total_revenue > 0 else 0
+
+return {
+	'lost_revenue': float(lost_revenue),
+	'total_revenue': float(total_revenue),
+	'revenue_loss_percentage': float(revenue_loss_pct * 100)
+}
+
+def _calculate_operational_impact(self, errors: np.ndarray,
+params: Dict) -> Dict[str, float]:
+"""Calculate operational efficiency impact."""
+
+# Placeholder for operational impact calculation
+forecast_accuracy = 1 - (np.mean(np.abs(errors)) / np.mean(np.abs(params.get('baseline_demand', errors))))
+
+return {
+	'forecast_accuracy': float(max(0, forecast_accuracy)),
+	'operational_efficiency_score': float(max(0, forecast_accuracy * 100))
+}
+
+def _calculate_roi_metrics(self, impact_metrics: Dict[str, float],
+cost_params: Dict) -> Dict[str, float]:
+"""Calculate ROI metrics for the forecasting system."""
+
+# System costs
+development_cost = cost_params.get('development_cost', 0)
+operational_cost_per_period = cost_params.get('operational_cost_per_period', 0)
+
+# Benefits (cost savings)
+total_benefits = 0
+if 'total_inventory_cost' in impact_metrics:
+baseline_inventory_cost = cost_params.get('baseline_inventory_cost', 0)
+inventory_savings = baseline_inventory_cost - impact_metrics['total_inventory_cost']
+total_benefits += inventory_savings
+
+if 'lost_revenue' in impact_metrics:
+baseline_lost_revenue = cost_params.get('baseline_lost_revenue', 0)
+revenue_savings = baseline_lost_revenue - impact_metrics['lost_revenue']
+total_benefits += revenue_savings
+
+# ROI calculation
+total_costs = development_cost + operational_cost_per_period
+
+if total_costs > 0:
+roi = (total_benefits - total_costs) / total_costs * 100
+else:
+roi = float('inf') if total_benefits > 0 else 0
+
+return {
+	'total_benefits': float(total_benefits),
+	'total_costs': float(total_costs),
+	'roi_percentage': float(roi),
+	'payback_periods': float(total_costs / max(total_benefits, 1e-10))
+}
+	
+\end{lstlisting}
+
+\section{Cross-Validation and Backtesting Frameworks}
+\textbf{Walk-Forward Validation Implementation Advanced Time Series Cross-Validation:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/15.2%20Advanced%20Time%20Series%20Cross-Validation.py
+	}
+\end{marginfigure}
+
+\begin{lstlisting}[style=mypython]
+import numpy as np
+import pandas as pd
+from typing import Generator, Tuple, List, Dict, Optional, Union, Callable
+from sklearn.base import BaseEstimator
+from abc import ABC, abstractmethod
+import warnings
+
+class TimeSeriesCrossValidator(ABC):
+"""
+Abstract base class for time series cross-validation strategies.
+"""
+
+@abstractmethod
+def split(self, X: np.ndarray, y: Optional[np.ndarray] = None) -> Generator[Tuple[np.ndarray, np.ndarray], None, None]:
+"""Generate train/test splits for cross-validation."""
+pass
+
+@abstractmethod
+def get_n_splits(self, X: np.ndarray, y: Optional[np.ndarray] = None) -> int:
+"""Get number of splits."""
+pass
+
+
+class WalkForwardValidator(TimeSeriesCrossValidator):
+"""
+Walk-forward validation with expanding or rolling window.
+"""
+
+def __init__(self, 
+min_train_size: int,
+test_size: int = 1,
+max_train_size: Optional[int] = None,
+gap: int = 0,
+expanding_window: bool = True,
+step_size: int = 1):
+"""
+Initialize walk-forward validator.
+
+Args:
+min_train_size: Minimum size of training set
+test_size: Size of test set
+max_train_size: Maximum size of training set (for rolling window)
+gap: Gap between training and test sets
+expanding_window: If True, use expanding window; if False, use rolling window
+step_size: Step size for moving the window
+"""
+
+self.min_train_size = min_train_size
+self.test_size = test_size
+self.max_train_size = max_train_size
+self.gap = gap
+self.expanding_window = expanding_window
+self.step_size = step_size
+
+# Validation
+if min_train_size <= 0:
+raise ValueError("min_train_size must be positive")
+if test_size <= 0:
+raise ValueError("test_size must be positive")
+if gap < 0:
+raise ValueError("gap must be non-negative")
+
+def split(self, X: np.ndarray, y: Optional[np.ndarray] = None) -> Generator[Tuple[np.ndarray, np.ndarray], None, None]:
+"""Generate walk-forward splits."""
+
+n_samples = len(X)
+
+# Starting position for first test set
+start_test = self.min_train_size + self.gap
+
+while start_test + self.test_size <= n_samples:
+# Test set indices
+test_end = start_test + self.test_size
+test_indices = np.arange(start_test, test_end)
+
+# Training set indices
+if self.expanding_window:
+# Expanding window: use all data from beginning
+train_end = start_test - self.gap
+train_indices = np.arange(0, train_end)
+else:
+# Rolling window: use fixed-size window
+if self.max_train_size is None:
+train_size = self.min_train_size
+else:
+train_size = min(self.max_train_size, start_test - self.gap)
+
+train_start = start_test - self.gap - train_size
+train_end = start_test - self.gap
+train_indices = np.arange(max(0, train_start), train_end)
+
+# Ensure minimum training size
+if len(train_indices) >= self.min_train_size:
+yield train_indices, test_indices
+
+# Move to next position
+start_test += self.step_size
+
+def get_n_splits(self, X: np.ndarray, y: Optional[np.ndarray] = None) -> int:
+"""Get number of splits."""
+
+n_samples = len(X)
+start_test = self.min_train_size + self.gap
+
+if start_test + self.test_size > n_samples:
+return 0
+
+n_splits = (n_samples - start_test - self.test_size) // self.step_size + 1
+return max(0, n_splits)
+
+
+class TimeSeriesBacktester:
+"""
+Comprehensive backtesting framework for time series models.
+"""
+
+def __init__(self, 
+cv_strategy: TimeSeriesCrossValidator,
+refit: bool = True,
+scoring: Union[str, Callable] = 'mae',
+return_forecasts: bool = True,
+verbose: bool = True):
+"""
+Initialize backtester.
+
+Args:
+cv_strategy: Cross-validation strategy
+refit: Whether to refit model for each fold
+scoring: Scoring function or metric name
+return_forecasts: Whether to return individual forecasts
+verbose: Whether to print progress
+"""
+
+self.cv_strategy = cv_strategy
+self.refit = refit
+self.scoring = scoring
+self.return_forecasts = return_forecasts
+self.verbose = verbose
+
+self.results_history = []
+
+# Initialize scoring function
+if isinstance(scoring, str):
+self.scoring_func = self._get_scoring_function(scoring)
+else:
+self.scoring_func = scoring
+
+def backtest(self, 
+model: BaseEstimator,
+X: np.ndarray,
+y: np.ndarray,
+**fit_params) -> Dict:
+"""
+Perform backtesting on time series model.
+
+Args:
+model: Forecasting model
+X: Feature matrix
+y: Target values
+**fit_params: Additional parameters for model fitting
+
+Returns:
+Dictionary containing backtest results
+"""
+
+scores = []
+forecasts = []
+fold_results = []
+
+n_splits = self.cv_strategy.get_n_splits(X, y)
+
+if self.verbose:
+print(f"Starting backtesting with {n_splits} folds...")
+
+for fold, (train_idx, test_idx) in enumerate(self.cv_strategy.split(X, y)):
+
+if self.verbose and fold % max(1, n_splits // 10) == 0:
+print(f"Processing fold {fold + 1}/{n_splits}")
+
+# Split data
+X_train, X_test = X[train_idx], X[test_idx]
+y_train, y_test = y[train_idx], y[test_idx]
+
+try:
+# Fit model
+if self.refit or fold == 0:
+model.fit(X_train, y_train, **fit_params)
+
+# Make predictions
+y_pred = model.predict(X_test)
+
+# Calculate score
+score = self.scoring_func(y_test, y_pred)
+scores.append(score)
+
+# Store fold results
+fold_result = {
+	'fold': fold,
+	'train_size': len(train_idx),
+	'test_size': len(test_idx),
+	'score': score,
+	'train_period': (train_idx[0], train_idx[-1]),
+	'test_period': (test_idx[0], test_idx[-1])
+}
+
+if self.return_forecasts:
+fold_result['predictions'] = y_pred
+fold_result['actuals'] = y_test
+
+fold_results.append(fold_result)
+
+except Exception as e:
+warning_msg = f"Error in fold {fold}: {str(e)}"
+warnings.warn(warning_msg)
+scores.append(np.nan)
+
+fold_results.append({
+	'fold': fold,
+	'train_size': len(train_idx),
+	'test_size': len(test_idx),
+	'score': np.nan,
+	'error': str(e)
+})
+
+# Aggregate results
+valid_scores = [s for s in scores if not np.isnan(s)]
+
+results = {
+	'scores': scores,
+	'mean_score': np.mean(valid_scores) if valid_scores else np.nan,
+	'std_score': np.std(valid_scores) if valid_scores else np.nan,
+	'n_splits': n_splits,
+	'n_successful': len(valid_scores),
+	'fold_results': fold_results
+}
+
+# Store results
+self.results_history.append({
+	'timestamp': pd.Timestamp.now(),
+	'model_name': type(model).__name__,
+	'results': results
+})
+
+if self.verbose:
+print(f"Backtesting completed. Mean score: {results['mean_score']:.4f} ± {results['std_score']:.4f}")
+
+return results
+
+def _get_scoring_function(self, scoring: str) -> Callable:
+"""Get scoring function by name."""
+
+scoring_functions = {
+	'mae': lambda y_true, y_pred: -np.mean(np.abs(y_true - y_pred)),
+	'mse': lambda y_true, y_pred: -np.mean((y_true - y_pred) ** 2),
+	'rmse': lambda y_true, y_pred: -np.sqrt(np.mean((y_true - y_pred) ** 2)),
+	'mape': lambda y_true, y_pred: -np.mean(np.abs((y_true - y_pred) / y_true)) * 100,
+	'r2': lambda y_true, y_pred: 1 - np.sum((y_true - y_pred) ** 2) / np.sum((y_true - np.mean(y_true)) ** 2)
+}
+
+if scoring not in scoring_functions:
+raise ValueError(f"Unknown scoring function: {scoring}")
+
+return scoring_functions[scoring]
+
+def compare_models(self, 
+models: Dict[str, BaseEstimator],
+X: np.ndarray,
+y: np.ndarray,
+**fit_params) -> pd.DataFrame:
+"""
+Compare multiple models using backtesting.
+
+Args:
+models: Dictionary of model name -> model instance
+X: Feature matrix
+y: Target values
+**fit_params: Additional parameters for model fitting
+
+Returns:
+DataFrame with comparison results
+"""
+
+comparison_results = []
+
+for model_name, model in models.items():
+if self.verbose:
+print(f"\nBacktesting {model_name}...")
+
+results = self.backtest(model, X, y, **fit_params)
+
+comparison_results.append({
+	'Model': model_name,
+	'Mean_Score': results['mean_score'],
+	'Std_Score': results['std_score'],
+	'N_Splits': results['n_splits'],
+	'N_Successful': results['n_successful'],
+	'Success_Rate': results['n_successful'] / results['n_splits'] * 100
+})
+
+df_results = pd.DataFrame(comparison_results)
+
+# Sort by mean score (higher is better for our negative scoring)
+df_results = df_results.sort_values('Mean_Score', ascending=False)
+
+return df_results
+
+def plot_performance_over_time(self, results: Dict, 
+figsize: Tuple[int, int] = (12, 6)):
+"""Plot model performance over time."""
+
+try:
+import matplotlib.pyplot as plt
+
+fold_results = results['fold_results']
+
+# Extract time periods and scores
+test_periods = [fr['test_period'][0] for fr in fold_results if 'score' in fr]
+scores = [fr['score'] for fr in fold_results if 'score' in fr and not np.isnan(fr['score'])]
+
+if not scores:
+print("No valid scores to plot")
+return
+
+plt.figure(figsize=figsize)
+plt.plot(test_periods, scores, marker='o', linewidth=2, markersize=4)
+plt.title('Model Performance Over Time')
+plt.xlabel('Time Period (Test Set Start)')
+plt.ylabel('Score')
+plt.grid(True, alpha=0.3)
+plt.tight_layout()
+plt.show()
+
+except ImportError:
+print("Matplotlib not available for plotting")
+
+
+class BlockingTimeSeriesSplitter(TimeSeriesCrossValidator):
+"""
+Blocking time series splitter for handling correlated observations.
+"""
+
+def __init__(self, n_splits: int = 5, block_size: int = 1):
+"""
+Initialize blocking splitter.
+
+Args:
+n_splits: Number of splits
+block_size: Size of each block
+"""
+
+self.n_splits = n_splits
+self.block_size = block_size
+
+def split(self, X: np.ndarray, y: Optional[np.ndarray] = None) -> Generator[Tuple[np.ndarray, np.ndarray], None, None]:
+"""Generate blocked splits."""
+
+n_samples = len(X)
+
+# Create blocks
+n_blocks = n_samples // self.block_size
+block_indices = np.arange(n_blocks)
+
+# Shuffle blocks
+np.random.shuffle(block_indices)
+
+# Create splits
+test_size = n_blocks // self.n_splits
+
+for i in range(self.n_splits):
+test_start = i * test_size
+test_end = (i + 1) * test_size if i < self.n_splits - 1 else n_blocks
+
+test_blocks = block_indices[test_start:test_end]
+train_blocks = np.concatenate([
+block_indices[:test_start],
+block_indices[test_end:]
+])
+
+# Convert block indices to sample indices
+test_indices = []
+for block_idx in test_blocks:
+start_idx = block_idx * self.block_size
+end_idx = min((block_idx + 1) * self.block_size, n_samples)
+test_indices.extend(range(start_idx, end_idx))
+
+train_indices = []
+for block_idx in train_blocks:
+start_idx = block_idx * self.block_size
+end_idx = min((block_idx + 1) * self.block_size, n_samples)
+train_indices.extend(range(start_idx, end_idx))
+
+yield np.array(train_indices), np.array(test_indices)
+
+def get_n_splits(self, X: np.ndarray, y: Optional[np.ndarray] = None) -> int:
+"""Get number of splits."""
+return self.n_splits
+	
+\end{lstlisting}
+
+\section{Model Selection and Information Criteria}
+\textbf{Advanced Model Selection Framework Information Criteria and Model Selection:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/15.3%20Information%20Criteria%20and%20Model%20Selection.py
+	}
+\end{marginfigure}
+
+
+\begin{lstlisting}[style=mypython]
+import numpy as np
+import pandas as pd
+from typing import Dict, List, Optional, Tuple, Any, Callable
+from scipy import stats
+from sklearn.base import BaseEstimator
+import warnings
+
+class ModelSelectionFramework:
+"""
+Comprehensive framework for time series model selection using
+information criteria, cross-validation, and statistical tests.
+"""
+
+def __init__(self, 
+criteria: List[str] = None,
+cv_strategy: Optional[TimeSeriesCrossValidator] = None,
+significance_level: float = 0.05):
+"""
+Initialize model selection framework.
+
+Args:
+criteria: List of information criteria to use
+cv_strategy: Cross-validation strategy
+significance_level: Significance level for statistical tests
+"""
+
+self.criteria = criteria or ['AIC', 'BIC', 'HQIC']
+self.cv_strategy = cv_strategy
+self.significance_level = significance_level
+
+# Results storage
+self.selection_results = []
+self.model_comparisons = []
+
+# Initialize criteria calculators
+self.criteria_calculators = {
+	'AIC': self._calculate_aic,
+	'BIC': self._calculate_bic,
+	'HQIC': self._calculate_hqic,
+	'FPE': self._calculate_fpe,
+	'AICC': self._calculate_aicc
+}
+
+def select_best_model(self, 
+models: Dict[str, BaseEstimator],
+X: np.ndarray,
+y: np.ndarray,
+selection_method: str = 'information_criteria',
+**kwargs) -> Dict[str, Any]:
+"""
+Select best model using specified method.
+
+Args:
+models: Dictionary mapping model names to model instances
+X: Feature matrix
+y: Target values
+selection_method: Method for model selection
+**kwargs: Additional arguments for selection method
+
+Returns:
+Dictionary with selection results
+"""
+
+if selection_method == 'information_criteria':
+return self._select_by_information_criteria(models, X, y, **kwargs)
+elif selection_method == 'cross_validation':
+return self._select_by_cross_validation(models, X, y, **kwargs)
+elif selection_method == 'statistical_tests':
+return self._select_by_statistical_tests(models, X, y, **kwargs)
+elif selection_method == 'ensemble':
+return self._select_by_ensemble_method(models, X, y, **kwargs)
+else:
+raise ValueError(f"Unknown selection method: {selection_method}")
+
+def _select_by_information_criteria(self, 
+models: Dict[str, BaseEstimator],
+X: np.ndarray,
+y: np.ndarray,
+**kwargs) -> Dict[str, Any]:
+"""Select model using information criteria."""
+
+criteria_results = {}
+model_scores = {}
+
+for model_name, model in models.items():
+# Fit model
+model.fit(X, y)
+
+# Calculate log-likelihood
+log_likelihood = self._calculate_log_likelihood(model, X, y)
+n_params = self._count_parameters(model)
+n_obs = len(y)
+
+model_scores[model_name] = {}
+
+# Calculate each criterion
+for criterion in self.criteria:
+if criterion in self.criteria_calculators:
+score = self.criteria_calculators[criterion](
+log_likelihood, n_params, n_obs
+)
+model_scores[model_name][criterion] = score
+
+# Select best model for each criterion
+best_models = {}
+
+for criterion in self.criteria:
+criterion_scores = {name: scores.get(criterion, float('inf')) 
+	for name, scores in model_scores.items()}
+
+best_model = min(criterion_scores.items(), key=lambda x: x[1])
+best_models[criterion] = {
+	'model_name': best_model[0],
+	'score': best_model[1]
+}
+
+# Overall ranking using multiple criteria
+overall_ranking = self._rank_models_by_criteria(model_scores)
+
+result = {
+	'method': 'information_criteria',
+	'model_scores': model_scores,
+	'best_by_criterion': best_models,
+	'overall_ranking': overall_ranking,
+	'recommended_model': overall_ranking[0]['model_name']
+}
+
+self.selection_results.append(result)
+
+return result
+
+def _select_by_cross_validation(self, 
+models: Dict[str, BaseEstimator],
+X: np.ndarray,
+y: np.ndarray,
+scoring: str = 'mae',
+**kwargs) -> Dict[str, Any]:
+"""Select model using cross-validation."""
+
+if self.cv_strategy is None:
+raise ValueError("Cross-validation strategy not specified")
+
+backtester = TimeSeriesBacktester(
+cv_strategy=self.cv_strategy,
+scoring=scoring,
+verbose=False
+)
+
+cv_results = {}
+
+for model_name, model in models.items():
+result = backtester.backtest(model, X, y)
+cv_results[model_name] = {
+	'mean_score': result['mean_score'],
+	'std_score': result['std_score'],
+	'n_splits': result['n_splits'],
+	'scores': result['scores']
+}
+
+# Select best model (highest score for our negative scoring)
+best_model = max(cv_results.items(), 
+key=lambda x: x[1]['mean_score'])
+
+# Rank all models
+ranking = sorted(cv_results.items(), 
+key=lambda x: x[1]['mean_score'], 
+reverse=True)
+
+result = {
+	'method': 'cross_validation',
+	'cv_results': cv_results,
+	'best_model': {
+		'model_name': best_model[0],
+		'mean_score': best_model[1]['mean_score'],
+		'std_score': best_model[1]['std_score']
+	},
+	'ranking': [{'model_name': name, **scores} for name, scores in ranking],
+	'recommended_model': best_model[0]
+}
+
+self.selection_results.append(result)
+
+return result
+
+def _select_by_statistical_tests(self, 
+models: Dict[str, BaseEstimator],
+X: np.ndarray,
+y: np.ndarray,
+baseline_model: Optional[str] = None,
+**kwargs) -> Dict[str, Any]:
+"""Select model using statistical significance tests."""
+
+# Fit all models and get predictions
+model_predictions = {}
+model_errors = {}
+
+for model_name, model in models.items():
+model.fit(X, y)
+predictions = model.predict(X)
+errors = y - predictions
+
+model_predictions[model_name] = predictions
+model_errors[model_name] = errors
+
+# Determine baseline model
+if baseline_model is None:
+# Use simplest model or first model as baseline
+baseline_model = list(models.keys())[0]
+
+if baseline_model not in model_errors:
+raise ValueError(f"Baseline model '{baseline_model}' not found")
+
+# Perform pairwise statistical tests
+test_suite = StatisticalTestSuite()
+test_results = {}
+
+baseline_errors = model_errors[baseline_model]
+
+for model_name, errors in model_errors.items():
+if model_name != baseline_model:
+# Diebold-Mariano test
+dm_result = test_suite.diebold_mariano_test(
+baseline_errors, errors
+)
+
+# Wilcoxon signed-rank test
+wilcoxon_result = test_suite.wilcoxon_signed_rank_test(
+baseline_errors, errors
+)
+
+test_results[model_name] = {
+	'dm_test': dm_result,
+	'wilcoxon_test': wilcoxon_result,
+	'significantly_better': (
+	dm_result['p_value'] < self.significance_level and
+	dm_result['statistic'] > 0
+	)
+}
+
+# Identify significantly better models
+better_models = [name for name, results in test_results.items() 
+if results['significantly_better']]
+
+# SPA test if multiple models
+if len(model_errors) > 2:
+alternative_errors = [errors for name, errors in model_errors.items() 
+if name != baseline_model]
+
+spa_result = test_suite.superior_predictive_ability_test(
+baseline_errors, *alternative_errors
+)
+else:
+spa_result = None
+
+result = {
+	'method': 'statistical_tests',
+	'baseline_model': baseline_model,
+	'test_results': test_results,
+	'significantly_better_models': better_models,
+	'spa_test': spa_result,
+	'recommended_model': better_models[0] if better_models else baseline_model
+}
+
+self.selection_results.append(result)
+
+return result
+
+def _calculate_aic(self, log_likelihood: float, n_params: int, n_obs: int) -> float:
+"""Calculate Akaike Information Criterion."""
+return -2 * log_likelihood + 2 * n_params
+
+def _calculate_bic(self, log_likelihood: float, n_params: int, n_obs: int) -> float:
+"""Calculate Bayesian Information Criterion."""
+return -2 * log_likelihood + n_params * np.log(n_obs)
+
+def _calculate_hqic(self, log_likelihood: float, n_params: int, n_obs: int) -> float:
+"""Calculate Hannan-Quinn Information Criterion."""
+return -2 * log_likelihood + 2 * n_params * np.log(np.log(n_obs))
+
+def _calculate_aicc(self, log_likelihood: float, n_params: int, n_obs: int) -> float:
+"""Calculate corrected AIC for small samples."""
+aic = self._calculate_aic(log_likelihood, n_params, n_obs)
+correction = (2 * n_params * (n_params + 1)) / (n_obs - n_params - 1)
+return aic + correction
+
+def _calculate_fpe(self, log_likelihood: float, n_params: int, n_obs: int) -> float:
+"""Calculate Final Prediction Error."""
+return ((n_obs + n_params) / (n_obs - n_params)) * np.exp(-2 * log_likelihood / n_obs)
+
+def _calculate_log_likelihood(self, model: BaseEstimator, 
+X: np.ndarray, y: np.ndarray) -> float:
+"""Calculate log-likelihood for fitted model."""
+
+# Get predictions
+predictions = model.predict(X)
+residuals = y - predictions
+
+# Estimate variance
+sigma_squared = np.var(residuals, ddof=1)
+
+# Gaussian log-likelihood
+log_likelihood = -0.5 * len(y) * (np.log(2 * np.pi) + np.log(sigma_squared)) - \
+0.5 * np.sum(residuals**2) / sigma_squared
+
+return log_likelihood
+
+def _count_parameters(self, model: BaseEstimator) -> int:
+"""Estimate number of parameters in model."""
+
+# This is a simplified approach - in practice, this would need to be
+# implemented specifically for each model type
+
+if hasattr(model, 'coef_'):
+n_params = len(np.atleast_1d(model.coef_))
+if hasattr(model, 'intercept_'):
+n_params += 1
+return n_params
+elif hasattr(model, 'n_parameters_'):
+return model.n_parameters_
+else:
+# Default estimate
+warnings.warn("Could not determine number of parameters, using default estimate")
+return 3
+
+def _rank_models_by_criteria(self, model_scores: Dict[str, Dict[str, float]]) -> List[Dict]:
+"""Rank models using multiple criteria with Borda count."""
+
+# Get rankings for each criterion
+criterion_rankings = {}
+
+for criterion in self.criteria:
+# Sort models by criterion score (lower is better)
+sorted_models = sorted(
+model_scores.items(),
+key=lambda x: x[1].get(criterion, float('inf'))
+)
+
+criterion_rankings[criterion] = {
+	model_name: rank for rank, (model_name, _) in enumerate(sorted_models)
+}
+
+# Calculate Borda count for each model
+borda_scores = {}
+for model_name in model_scores.keys():
+borda_score = sum(
+criterion_rankings[criterion].get(model_name, len(model_scores))
+for criterion in self.criteria
+)
+borda_scores[model_name] = borda_score
+
+# Sort by Borda count (lower is better)
+final_ranking = sorted(borda_scores.items(), key=lambda x: x[1])
+
+return [
+{
+	'model_name': model_name,
+	'borda_score': score,
+	'rank': rank + 1
+}
+for rank, (model_name, score) in enumerate(final_ranking)
+]
+
+def get_selection_summary(self) -> pd.DataFrame:
+"""Get summary of all model selection results."""
+
+if not self.selection_results:
+return pd.DataFrame()
+
+summary_data = []
+
+for result in self.selection_results:
+summary_data.append({
+	'Method': result['method'],
+	'Recommended_Model': result['recommended_model'],
+	'Timestamp': result.get('timestamp', pd.Timestamp.now())
+})
+
+return pd.DataFrame(summary_data)
+	
+\end{lstlisting}
+
+\par This comprehensive evaluation framework provides:
+
+\begin{enumerate}
+	\item \textbf{Multi-Metric Assessment:} Scale-dependent, scale-independent, and probabilistic metrics
+
+\item \textbf{Advanced Cross-Validation:} Walk-forward validation and blocking strategies
+
+\item \textbf{Statistical Model Comparison:} Diebold-Mariano and SPA tests
+
+\item \textbf{Information Criteria:} AIC, BIC, and other model selection criteria
+
+\item \textbf{Business Impact Evaluation:} ROI and operational impact assessment
+\end{enumerate}
+
+\par The framework enables practitioners to make informed decisions about model performance using rigorous statistical methods while considering real-world business constraints and objectives. This ensures that time series forecasting models not only perform well statistically but also deliver meaningful business value in production environments.
+

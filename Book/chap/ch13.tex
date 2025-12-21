@@ -1,0 +1,1459 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{Advanced Forecasting Methods and Ensemble Techniques}
+\par Modern time series forecasting leverages sophisticated modeling approaches that combine multiple methodologies to achieve superior predictive performance. This chapter explores cutting-edge ensemble techniques, hybrid models, and advanced deep learning architectures that represent the current state-of-the-art in time series forecasting.
+
+\section{Hybrid Forecasting Frameworks}
+\subsection{Statistical-Machine Learning Hybrid Models}
+\textbf{Advanced Hybrid Architecture:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/13.1%20Advanced%20Hybrid%20Architecture.py
+	}
+\end{marginfigure}
+
+\begin{lstlisting}[style=mypython]
+import numpy as np
+import pandas as pd
+from abc import ABC, abstractmethod
+from typing import Dict, List, Any, Optional, Tuple, Union
+from sklearn.base import BaseEstimator
+from sklearn.metrics import mean_squared_error, mean_absolute_error
+import warnings
+
+class HybridForecastingFramework:
+"""
+Advanced hybrid forecasting framework combining statistical and 
+machine learning approaches for enhanced prediction accuracy.
+"""
+
+def __init__(self, config: Dict[str, Any] = None):
+self.config = config or self._default_config()
+
+# Component models
+self.statistical_models = {}
+self.ml_models = {}
+self.meta_learner = None
+
+# Fitted states
+self.is_fitted = False
+self.training_history = []
+self.component_weights = {}
+self.performance_metrics = {}
+
+# Decomposition components
+self.decomposition_method = self.config.get('decomposition_method', 'adaptive')
+self.decomposed_components = {}
+
+def _default_config(self) -> Dict[str, Any]:
+"""Default configuration for hybrid framework."""
+return {
+	'statistical_models': ['arima', 'exp_smoothing', 'prophet'],
+	'ml_models': ['lstm', 'random_forest', 'xgboost'],
+	'meta_learning_method': 'dynamic_weighted_average',
+	'decomposition_method': 'adaptive',
+	'ensemble_strategy': 'hierarchical',
+	'validation_method': 'time_series_cv',
+	'optimization_objective': 'balanced_accuracy_diversity'
+}
+
+def add_statistical_model(self, name: str, model: BaseEstimator, 
+config: Dict[str, Any] = None) -> 'HybridForecastingFramework':
+"""Add statistical forecasting model to the ensemble."""
+
+model_wrapper = StatisticalModelWrapper(model, config or {})
+self.statistical_models[name] = model_wrapper
+
+return self
+
+def add_ml_model(self, name: str, model: BaseEstimator, 
+config: Dict[str, Any] = None) -> 'HybridForecastingFramework':
+"""Add machine learning model to the ensemble."""
+
+model_wrapper = MLModelWrapper(model, config or {})
+self.ml_models[name] = model_wrapper
+
+return self
+
+def fit(self, data: pd.DataFrame, target_column: str,
+validation_data: pd.DataFrame = None) -> 'HybridForecastingFramework':
+"""
+Fit hybrid forecasting framework using hierarchical ensemble strategy.
+"""
+
+self._validate_input_data(data, target_column)
+
+# Step 1: Data preprocessing and decomposition
+processed_data = self._preprocess_data(data, target_column)
+
+# Step 2: Decompose time series based on chosen method
+if self.decomposition_method != 'none':
+self.decomposed_components = self._decompose_time_series(
+processed_data[target_column]
+)
+
+# Step 3: Fit statistical models
+self._fit_statistical_models(processed_data, target_column)
+
+# Step 4: Fit machine learning models
+self._fit_ml_models(processed_data, target_column)
+
+# Step 5: Train meta-learner for ensemble combination
+self._train_meta_learner(processed_data, target_column, validation_data)
+
+# Step 6: Calculate component weights and performance metrics
+self._calculate_component_performance(processed_data, target_column)
+
+self.is_fitted = True
+
+return self
+
+def predict(self, data: pd.DataFrame, horizon: int = 1, 
+return_components: bool = False, 
+return_uncertainty: bool = False) -> Union[np.ndarray, Dict[str, Any]]:
+"""
+Generate hybrid forecasts combining all component models.
+"""
+
+if not self.is_fitted:
+raise RuntimeError("Framework must be fitted before prediction")
+
+# Get predictions from all component models
+statistical_predictions = self._get_statistical_predictions(data, horizon)
+ml_predictions = self._get_ml_predictions(data, horizon)
+
+# Combine predictions using meta-learner
+ensemble_prediction = self._combine_predictions(
+statistical_predictions, ml_predictions, horizon
+)
+
+# Generate uncertainty estimates if requested
+uncertainty_estimates = None
+if return_uncertainty:
+uncertainty_estimates = self._estimate_uncertainty(
+statistical_predictions, ml_predictions, ensemble_prediction, horizon
+)
+
+# Prepare return format
+if return_components or return_uncertainty:
+result = {
+	'prediction': ensemble_prediction,
+	'statistical_components': statistical_predictions if return_components else None,
+	'ml_components': ml_predictions if return_components else None,
+	'uncertainty': uncertainty_estimates if return_uncertainty else None
+}
+return result
+else:
+return ensemble_prediction
+
+def _preprocess_data(self, data: pd.DataFrame, target_column: str) -> pd.DataFrame:
+"""Advanced preprocessing for hybrid modeling."""
+
+processed_data = data.copy()
+
+# Handle missing values
+if processed_data[target_column].isnull().any():
+processed_data[target_column] = processed_data[target_column].interpolate(
+method='time' if hasattr(processed_data.index, 'freq') else 'linear'
+)
+
+# Create additional features for ML models
+processed_data = self._create_temporal_features(processed_data)
+
+# Apply scaling if needed
+if self.config.get('scale_features', True):
+processed_data = self._scale_features(processed_data, target_column)
+
+return processed_data
+
+def _decompose_time_series(self, series: pd.Series) -> Dict[str, pd.Series]:
+"""Adaptive time series decomposition."""
+
+if self.decomposition_method == 'adaptive':
+return self._adaptive_decomposition(series)
+elif self.decomposition_method == 'stl':
+return self._stl_decomposition(series)
+elif self.decomposition_method == 'x13':
+return self._x13_decomposition(series)
+else:
+return {'original': series}
+
+def _adaptive_decomposition(self, series: pd.Series) -> Dict[str, pd.Series]:
+"""Adaptive decomposition choosing best method based on data characteristics."""
+
+# Analyze series characteristics
+seasonality_strength = self._measure_seasonality_strength(series)
+trend_strength = self._measure_trend_strength(series)
+noise_level = self._measure_noise_level(series)
+
+# Choose decomposition method based on characteristics
+if seasonality_strength > 0.6 and len(series) > 104:  # Strong seasonality, enough data
+return self._stl_decomposition(series)
+elif trend_strength > 0.5:
+return self._hp_filter_decomposition(series)
+else:
+return self._simple_ma_decomposition(series)
+
+def _fit_statistical_models(self, data: pd.DataFrame, target_column: str) -> None:
+"""Fit all statistical models with optimal configurations."""
+
+for name, model_wrapper in self.statistical_models.items():
+try:
+# Prepare data specific to statistical model requirements
+model_data = self._prepare_statistical_data(data, target_column, name)
+
+# Fit model
+model_wrapper.fit(model_data)
+
+# Store fitting information
+self.training_history.append({
+	'model_name': name,
+	'model_type': 'statistical',
+	'status': 'success',
+	'data_shape': model_data.shape
+})
+
+except Exception as e:
+warnings.warn(f"Failed to fit statistical model {name}: {str(e)}")
+self.training_history.append({
+	'model_name': name,
+	'model_type': 'statistical',
+	'status': 'failed',
+	'error': str(e)
+})
+
+def _fit_ml_models(self, data: pd.DataFrame, target_column: str) -> None:
+"""Fit all machine learning models with feature engineering."""
+
+for name, model_wrapper in self.ml_models.items():
+try:
+# Prepare features for ML model
+ml_features = self._prepare_ml_features(data, target_column, name)
+
+# Fit model
+model_wrapper.fit(ml_features['X'], ml_features['y'])
+
+self.training_history.append({
+	'model_name': name,
+	'model_type': 'ml',
+	'status': 'success',
+	'feature_count': ml_features['X'].shape[1]
+})
+
+except Exception as e:
+warnings.warn(f"Failed to fit ML model {name}: {str(e)}")
+self.training_history.append({
+	'model_name': name,
+	'model_type': 'ml',
+	'status': 'failed',
+	'error': str(e)
+})
+
+def _train_meta_learner(self, data: pd.DataFrame, target_column: str,
+validation_data: pd.DataFrame = None) -> None:
+"""Train meta-learner for optimal ensemble combination."""
+
+method = self.config['meta_learning_method']
+
+if method == 'dynamic_weighted_average':
+self.meta_learner = DynamicWeightedAverageMetaLearner()
+elif method == 'stacked_regression':
+self.meta_learner = StackedRegressionMetaLearner()
+elif method == 'neural_ensemble':
+self.meta_learner = NeuralEnsembleMetaLearner()
+else:
+self.meta_learner = SimpleAverageMetaLearner()
+
+# Prepare meta-learning data
+meta_features = self._prepare_meta_learning_data(data, target_column, validation_data)
+
+# Train meta-learner
+if meta_features is not None:
+self.meta_learner.fit(meta_features['predictions'], meta_features['targets'])
+
+def _get_statistical_predictions(self, data: pd.DataFrame, horizon: int) -> Dict[str, np.ndarray]:
+"""Get predictions from all statistical models."""
+
+predictions = {}
+
+for name, model_wrapper in self.statistical_models.items():
+try:
+model_data = self._prepare_statistical_data(data, None, name)
+pred = model_wrapper.predict(model_data, horizon)
+predictions[name] = pred
+except Exception as e:
+warnings.warn(f"Statistical model {name} prediction failed: {str(e)}")
+predictions[name] = np.full(horizon, np.nan)
+
+return predictions
+
+def _get_ml_predictions(self, data: pd.DataFrame, horizon: int) -> Dict[str, np.ndarray]:
+"""Get predictions from all ML models."""
+
+predictions = {}
+
+for name, model_wrapper in self.ml_models.items():
+try:
+ml_features = self._prepare_ml_features(data, None, name, for_prediction=True)
+pred = model_wrapper.predict(ml_features['X'], horizon)
+predictions[name] = pred
+except Exception as e:
+warnings.warn(f"ML model {name} prediction failed: {str(e)}")
+predictions[name] = np.full(horizon, np.nan)
+
+return predictions
+
+def _combine_predictions(self, statistical_preds: Dict[str, np.ndarray],
+ml_preds: Dict[str, np.ndarray], horizon: int) -> np.ndarray:
+"""Combine predictions using trained meta-learner."""
+
+# Prepare prediction matrix
+all_predictions = []
+model_names = []
+
+# Add statistical predictions
+for name, pred in statistical_preds.items():
+if not np.isnan(pred).all():
+all_predictions.append(pred)
+model_names.append(f"stat_{name}")
+
+# Add ML predictions
+for name, pred in ml_preds.items():
+if not np.isnan(pred).all():
+all_predictions.append(pred)
+model_names.append(f"ml_{name}")
+
+if not all_predictions:
+return np.full(horizon, np.nan)
+
+prediction_matrix = np.array(all_predictions).T  # Shape: (horizon, n_models)
+
+# Use meta-learner to combine predictions
+if self.meta_learner and hasattr(self.meta_learner, 'predict'):
+return self.meta_learner.predict(prediction_matrix)
+else:
+# Fallback to weighted average
+return np.nanmean(prediction_matrix, axis=1)
+
+def _estimate_uncertainty(self, statistical_preds: Dict[str, np.ndarray],
+ml_preds: Dict[str, np.ndarray], 
+ensemble_pred: np.ndarray, horizon: int) -> Dict[str, np.ndarray]:
+"""Estimate prediction uncertainty using ensemble variance."""
+
+all_predictions = []
+
+# Collect all valid predictions
+for pred in statistical_preds.values():
+if not np.isnan(pred).all():
+all_predictions.append(pred)
+
+for pred in ml_preds.values():
+if not np.isnan(pred).all():
+all_predictions.append(pred)
+
+if len(all_predictions) < 2:
+# Not enough models for uncertainty estimation
+return {
+	'prediction_variance': np.full(horizon, np.nan),
+	'prediction_std': np.full(horizon, np.nan),
+	'confidence_intervals': {
+		'68': (np.full(horizon, np.nan), np.full(horizon, np.nan)),
+		'95': (np.full(horizon, np.nan), np.full(horizon, np.nan))
+	}
+}
+
+prediction_matrix = np.array(all_predictions)
+
+# Calculate ensemble variance
+prediction_variance = np.var(prediction_matrix, axis=0)
+prediction_std = np.sqrt(prediction_variance)
+
+# Generate confidence intervals assuming normal distribution
+ci_68_lower = ensemble_pred - 1.0 * prediction_std
+ci_68_upper = ensemble_pred + 1.0 * prediction_std
+ci_95_lower = ensemble_pred - 1.96 * prediction_std
+ci_95_upper = ensemble_pred + 1.96 * prediction_std
+
+return {
+	'prediction_variance': prediction_variance,
+	'prediction_std': prediction_std,
+	'confidence_intervals': {
+		'68': (ci_68_lower, ci_68_upper),
+		'95': (ci_95_lower, ci_95_upper)
+	}
+}
+
+# Helper methods for data preparation and feature engineering
+def _validate_input_data(self, data: pd.DataFrame, target_column: str) -> None:
+"""Validate input data format and content."""
+
+if not isinstance(data, pd.DataFrame):
+raise TypeError("Data must be a pandas DataFrame")
+
+if target_column not in data.columns:
+raise ValueError(f"Target column '{target_column}' not found in data")
+
+if data[target_column].isnull().all():
+raise ValueError("Target column contains only null values")
+
+if len(data) < 10:
+raise ValueError("Insufficient data points for modeling (minimum 10 required)")
+
+def _create_temporal_features(self, data: pd.DataFrame) -> pd.DataFrame:
+"""Create temporal features for ML models."""
+
+result = data.copy()
+
+# If index is datetime, create time-based features
+if isinstance(result.index, pd.DatetimeIndex):
+result['hour'] = result.index.hour
+result['day_of_week'] = result.index.dayofweek
+result['day_of_month'] = result.index.day
+result['month'] = result.index.month
+result['quarter'] = result.index.quarter
+result['year'] = result.index.year
+
+# Cyclical encoding for periodic features
+result['hour_sin'] = np.sin(2 * np.pi * result['hour'] / 24)
+result['hour_cos'] = np.cos(2 * np.pi * result['hour'] / 24)
+result['dow_sin'] = np.sin(2 * np.pi * result['day_of_week'] / 7)
+result['dow_cos'] = np.cos(2 * np.pi * result['day_of_week'] / 7)
+result['month_sin'] = np.sin(2 * np.pi * result['month'] / 12)
+result['month_cos'] = np.cos(2 * np.pi * result['month'] / 12)
+
+return result
+
+def _measure_seasonality_strength(self, series: pd.Series) -> float:
+"""Measure strength of seasonal patterns in the series."""
+
+# Simple seasonality detection using autocorrelation
+if len(series) < 24:
+return 0.0
+
+# Test common seasonal periods
+seasonal_periods = [7, 12, 24, 52] if len(series) > 104 else [7, 12]
+max_autocorr = 0.0
+
+for period in seasonal_periods:
+if len(series) > 2 * period:
+autocorr = series.autocorr(lag=period)
+if not np.isnan(autocorr):
+max_autocorr = max(max_autocorr, abs(autocorr))
+
+return max_autocorr
+
+def _measure_trend_strength(self, series: pd.Series) -> float:
+"""Measure strength of trend in the series."""
+
+if len(series) < 10:
+return 0.0
+
+# Calculate linear trend using least squares
+x = np.arange(len(series))
+y = series.values
+
+# Remove NaN values
+valid_mask = ~np.isnan(y)
+x_valid = x[valid_mask]
+y_valid = y[valid_mask]
+
+if len(x_valid) < 3:
+return 0.0
+
+# Calculate correlation coefficient as trend strength
+correlation = np.corrcoef(x_valid, y_valid)[0, 1]
+
+return abs(correlation) if not np.isnan(correlation) else 0.0
+
+def _measure_noise_level(self, series: pd.Series) -> float:
+"""Measure noise level in the series."""
+
+if len(series) < 5:
+return 1.0
+
+# Calculate coefficient of variation as noise measure
+mean_val = series.mean()
+std_val = series.std()
+
+if mean_val == 0:
+return 1.0
+
+return std_val / abs(mean_val)
+
+
+class DynamicWeightedAverageMetaLearner:
+"""
+Dynamic weighted average meta-learner that adapts weights based on 
+recent model performance.
+"""
+
+def __init__(self, window_size: int = 50, decay_factor: float = 0.95):
+self.window_size = window_size
+self.decay_factor = decay_factor
+self.model_weights = None
+self.performance_history = []
+
+def fit(self, predictions: np.ndarray, targets: np.ndarray) -> None:
+"""Fit meta-learner using prediction matrix and targets."""
+
+n_models = predictions.shape[1]
+
+# Initialize weights
+self.model_weights = np.ones(n_models) / n_models
+
+# Calculate performance for each model
+model_errors = []
+for i in range(n_models):
+model_pred = predictions[:, i]
+valid_mask = ~np.isnan(model_pred) & ~np.isnan(targets)
+
+if np.sum(valid_mask) > 0:
+error = mean_absolute_error(targets[valid_mask], model_pred[valid_mask])
+model_errors.append(error)
+else:
+model_errors.append(float('inf'))
+
+# Convert errors to weights (inverse relationship)
+model_errors = np.array(model_errors)
+model_errors[model_errors == float('inf')] = np.nanmax(model_errors[model_errors != float('inf')]) * 10
+
+# Calculate weights (higher weight for lower error)
+inverse_errors = 1.0 / (model_errors + 1e-8)
+self.model_weights = inverse_errors / np.sum(inverse_errors)
+
+# Store performance history
+self.performance_history.append({
+	'errors': model_errors,
+	'weights': self.model_weights.copy()
+})
+
+def predict(self, predictions: np.ndarray) -> np.ndarray:
+"""Generate weighted average predictions."""
+
+if self.model_weights is None:
+return np.nanmean(predictions, axis=1)
+
+# Apply weights to predictions
+weighted_pred = np.zeros(predictions.shape[0])
+
+for i in range(predictions.shape[0]):
+valid_mask = ~np.isnan(predictions[i, :])
+if np.any(valid_mask):
+valid_weights = self.model_weights[valid_mask]
+valid_weights = valid_weights / np.sum(valid_weights)  # Renormalize
+weighted_pred[i] = np.sum(predictions[i, valid_mask] * valid_weights)
+else:
+weighted_pred[i] = np.nan
+
+return weighted_pred
+	
+\end{lstlisting}
+
+\section{Deep Learning Ensemble Methods}
+\textbf{Reinforcement Learning-Based Ensemble Aggregation:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/13.2%20Reinforcement%20Learning-Based%20Ensemble%20Aggregation.py
+	}
+\end{marginfigure}
+
+
+\begin{lstlisting}[style=mypython]
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from collections import deque
+import random
+
+class RLEnsembleAggregator:
+"""
+Reinforcement learning-based ensemble aggregator that learns optimal
+combination weights through interaction with forecasting environment.
+"""
+
+def __init__(self, n_models: int, config: Dict[str, Any] = None):
+self.n_models = n_models
+self.config = config or self._default_config()
+
+# RL components
+self.actor_critic = ActorCriticNetwork(n_models, self.config)
+self.optimizer = optim.Adam(
+self.actor_critic.parameters(), 
+lr=self.config['learning_rate']
+)
+
+# Experience replay
+self.replay_buffer = deque(maxlen=self.config['buffer_size'])
+
+# Training state
+self.episode_rewards = []
+self.ensemble_weights_history = []
+self.drift_detector = ConceptDriftDetector()
+
+def _default_config(self) -> Dict[str, Any]:
+"""Default configuration for RL ensemble aggregator."""
+return {
+	'learning_rate': 0.001,
+	'gamma': 0.95,  # Discount factor
+	'buffer_size': 10000,
+	'batch_size': 32,
+	'update_frequency': 10,
+	'exploration_rate': 0.1,
+	'exploration_decay': 0.995,
+	'hidden_size': 128,
+	'drift_sensitivity': 0.05
+}
+
+def train_episode(self, model_predictions: np.ndarray, 
+true_values: np.ndarray, 
+context_features: np.ndarray = None) -> Dict[str, float]:
+"""
+Train the RL agent through one episode of ensemble aggregation.
+
+Args:
+model_predictions: Shape (time_steps, n_models)
+true_values: Shape (time_steps,)
+context_features: Optional context information
+"""
+
+episode_rewards = []
+episode_actions = []
+episode_states = []
+
+# Initialize state
+current_state = self._initialize_state(model_predictions, context_features)
+
+for t in range(len(true_values)):
+# Get current model predictions
+current_predictions = model_predictions[t]
+
+# Choose action (ensemble weights) using actor-critic
+action, action_log_prob = self._select_action(current_state)
+
+# Apply ensemble weights to get final prediction
+ensemble_prediction = np.dot(current_predictions, action)
+
+# Calculate reward based on prediction accuracy
+reward = self._calculate_reward(ensemble_prediction, true_values[t])
+
+# Store experience
+next_state = self._update_state(current_state, current_predictions, 
+true_values[t], t)
+
+experience = {
+	'state': current_state.copy(),
+	'action': action,
+	'reward': reward,
+	'next_state': next_state.copy(),
+	'action_log_prob': action_log_prob,
+	'done': t == len(true_values) - 1
+}
+
+self.replay_buffer.append(experience)
+
+# Update metrics
+episode_rewards.append(reward)
+episode_actions.append(action)
+episode_states.append(current_state)
+
+current_state = next_state
+
+# Train network periodically
+if len(self.replay_buffer) >= self.config['batch_size'] and \
+t % self.config['update_frequency'] == 0:
+self._update_network()
+
+# Store episode results
+self.episode_rewards.append(np.mean(episode_rewards))
+self.ensemble_weights_history.extend(episode_actions)
+
+# Check for concept drift
+drift_detected = self.drift_detector.detect_drift(
+np.array(episode_rewards), self.config['drift_sensitivity']
+)
+
+return {
+	'mean_reward': np.mean(episode_rewards),
+	'total_reward': np.sum(episode_rewards),
+	'final_weights': episode_actions[-1] if episode_actions else None,
+	'drift_detected': drift_detected
+}
+
+def predict_weights(self, model_predictions: np.ndarray,
+context_features: np.ndarray = None) -> np.ndarray:
+"""
+Predict optimal ensemble weights for given model predictions.
+"""
+
+self.actor_critic.eval()
+
+# Prepare state
+state = self._prepare_prediction_state(model_predictions, context_features)
+
+with torch.no_grad():
+state_tensor = torch.FloatTensor(state).unsqueeze(0)
+action_probs, _ = self.actor_critic(state_tensor)
+weights = torch.softmax(action_probs, dim=1).numpy().flatten()
+
+return weights
+
+def _initialize_state(self, model_predictions: np.ndarray,
+context_features: np.ndarray = None) -> np.ndarray:
+"""Initialize the RL agent state."""
+
+# State includes:
+# 1. Model prediction statistics
+# 2. Historical performance metrics
+# 3. Context features (if available)
+
+pred_stats = self._calculate_prediction_statistics(model_predictions)
+
+if context_features is not None:
+state = np.concatenate([pred_stats, context_features.flatten()])
+else:
+state = pred_stats
+
+return state
+
+def _calculate_prediction_statistics(self, predictions: np.ndarray) -> np.ndarray:
+"""Calculate statistical features from model predictions."""
+
+stats = []
+
+# Basic statistics for each model
+for i in range(self.n_models):
+model_preds = predictions[:, i]
+stats.extend([
+np.mean(model_preds),
+np.std(model_preds),
+np.min(model_preds),
+np.max(model_preds)
+])
+
+# Cross-model statistics
+stats.extend([
+np.mean(np.std(predictions, axis=1)),  # Average disagreement
+np.mean(predictions),                   # Overall mean
+np.std(predictions.flatten()),          # Overall variance
+])
+
+return np.array(stats)
+
+def _select_action(self, state: np.ndarray) -> Tuple[np.ndarray, torch.Tensor]:
+"""Select ensemble weights using actor-critic policy."""
+
+state_tensor = torch.FloatTensor(state).unsqueeze(0)
+action_probs, _ = self.actor_critic(state_tensor)
+
+# Apply softmax to get valid probability distribution
+action_dist = torch.softmax(action_probs, dim=1)
+
+# Add exploration noise
+if random.random() < self.config['exploration_rate']:
+# Exploration: sample from uniform distribution
+action = np.random.dirichlet(np.ones(self.n_models))
+action_tensor = torch.FloatTensor(action).unsqueeze(0)
+action_log_prob = torch.log(action_tensor + 1e-8).sum()
+else:
+# Exploitation: sample from learned policy
+action_tensor = torch.multinomial(action_dist, 1).float()
+action = action_tensor.numpy().flatten()
+
+# Convert to probability distribution
+action = np.zeros(self.n_models)
+action[int(action_tensor.item())] = 1.0
+
+action_log_prob = torch.log(action_dist.gather(1, action_tensor.long())).sum()
+
+return action, action_log_prob
+
+def _calculate_reward(self, prediction: float, true_value: float) -> float:
+"""Calculate reward based on prediction accuracy."""
+
+# Primary reward: negative prediction error
+error = abs(prediction - true_value)
+accuracy_reward = -error
+
+# Bonus reward for consistent performance
+consistency_bonus = 0.0
+if len(self.episode_rewards) > 5:
+recent_rewards = self.episode_rewards[-5:]
+consistency_bonus = -np.std(recent_rewards) * 0.1
+
+return accuracy_reward + consistency_bonus
+
+def _update_network(self) -> None:
+"""Update actor-critic network using experience replay."""
+
+if len(self.replay_buffer) < self.config['batch_size']:
+return
+
+# Sample batch from replay buffer
+batch = random.sample(self.replay_buffer, self.config['batch_size'])
+
+states = torch.FloatTensor([exp['state'] for exp in batch])
+actions = torch.FloatTensor([exp['action'] for exp in batch])
+rewards = torch.FloatTensor([exp['reward'] for exp in batch])
+next_states = torch.FloatTensor([exp['next_state'] for exp in batch])
+dones = torch.BoolTensor([exp['done'] for exp in batch])
+action_log_probs = torch.stack([exp['action_log_prob'] for exp in batch])
+
+# Current Q-values and value estimates
+action_probs, values = self.actor_critic(states)
+_, next_values = self.actor_critic(next_states)
+
+# Calculate advantages
+targets = rewards + self.config['gamma'] * next_values.squeeze() * (~dones)
+advantages = targets - values.squeeze()
+
+# Actor loss (policy gradient)
+actor_loss = -(action_log_probs * advantages.detach()).mean()
+
+# Critic loss (value function)
+critic_loss = nn.MSELoss()(values.squeeze(), targets.detach())
+
+# Total loss
+total_loss = actor_loss + 0.5 * critic_loss
+
+# Update network
+self.optimizer.zero_grad()
+total_loss.backward()
+torch.nn.utils.clip_grad_norm_(self.actor_critic.parameters(), 0.5)
+self.optimizer.step()
+
+# Decay exploration rate
+self.config['exploration_rate'] *= self.config['exploration_decay']
+
+def _update_state(self, current_state: np.ndarray, predictions: np.ndarray,
+true_value: float, time_step: int) -> np.ndarray:
+"""Update state based on new observations."""
+
+# Add recent performance information to state
+prediction_errors = np.abs(predictions - true_value)
+
+# Update state with new information
+updated_state = current_state.copy()
+
+# Simple state update: append recent error information
+if len(updated_state) + len(prediction_errors) <= 100:  # Prevent state explosion
+updated_state = np.concatenate([updated_state, prediction_errors])
+else:
+# Replace oldest information with new information
+updated_state[:-len(prediction_errors)] = updated_state[len(prediction_errors):]
+updated_state[-len(prediction_errors):] = prediction_errors
+
+return updated_state
+
+def _prepare_prediction_state(self, model_predictions: np.ndarray,
+context_features: np.ndarray = None) -> np.ndarray:
+"""Prepare state for prediction (without training context)."""
+
+# Use only current model predictions and available context
+pred_stats = self._calculate_prediction_statistics(model_predictions)
+
+if context_features is not None:
+state = np.concatenate([pred_stats, context_features.flatten()])
+else:
+state = pred_stats
+
+return state
+
+
+class ActorCriticNetwork(nn.Module):
+"""Actor-Critic network for ensemble weight learning."""
+
+def __init__(self, n_models: int, config: Dict[str, Any]):
+super(ActorCriticNetwork, self).__init__()
+
+self.n_models = n_models
+input_size = self._calculate_input_size(n_models, config)
+hidden_size = config['hidden_size']
+
+# Shared layers
+self.shared_layers = nn.Sequential(
+nn.Linear(input_size, hidden_size),
+nn.ReLU(),
+nn.Linear(hidden_size, hidden_size),
+nn.ReLU()
+)
+
+# Actor head (policy network)
+self.actor_head = nn.Linear(hidden_size, n_models)
+
+# Critic head (value network)
+self.critic_head = nn.Linear(hidden_size, 1)
+
+def forward(self, state: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+"""Forward pass through actor-critic network."""
+
+shared_features = self.shared_layers(state)
+
+# Actor output (action probabilities)
+action_logits = self.actor_head(shared_features)
+
+# Critic output (state value)
+value = self.critic_head(shared_features)
+
+return action_logits, value
+
+def _calculate_input_size(self, n_models: int, config: Dict[str, Any]) -> int:
+"""Calculate input size based on state representation."""
+
+# Basic prediction statistics: 4 stats per model + 3 cross-model stats
+base_size = n_models * 4 + 3
+
+# Add space for context features if needed
+context_size = config.get('context_feature_size', 0)
+
+return base_size + context_size
+
+
+class ConceptDriftDetector:
+"""Detect concept drift in time series forecasting performance."""
+
+def __init__(self, window_size: int = 100):
+self.window_size = window_size
+self.performance_history = deque(maxlen=window_size)
+
+def detect_drift(self, new_performance: np.ndarray, sensitivity: float = 0.05) -> bool:
+"""
+Detect concept drift using statistical change point detection.
+
+Args:
+new_performance: Recent performance metrics
+sensitivity: Sensitivity threshold for drift detection
+
+Returns:
+True if drift is detected, False otherwise
+"""
+
+# Add new performance to history
+self.performance_history.extend(new_performance)
+
+if len(self.performance_history) < self.window_size:
+return False
+
+# Split history into two halves
+history_array = np.array(self.performance_history)
+split_point = len(history_array) // 2
+
+first_half = history_array[:split_point]
+second_half = history_array[split_point:]
+
+# Perform statistical test for distribution change
+from scipy.stats import ks_2samp
+
+statistic, p_value = ks_2samp(first_half, second_half)
+
+# Drift detected if p-value is below sensitivity threshold
+return p_value < sensitivity
+	
+\end{lstlisting}
+\section{Graph-Based Forecasting Methods}
+\textbf{Graph Transformer for Time Series:}
+
+
+\begin{lstlisting}[style=mypython]
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch_geometric.nn import TransformerConv, global_mean_pool
+from torch_geometric.data import Data, Batch
+
+class GraphTimeSeriesTransformer:
+"""
+Graph Transformer for time series forecasting that leverages 
+relational information between time series entities.
+"""
+
+def __init__(self, config: Dict[str, Any] = None):
+self.config = config or self._default_config()
+
+# Model components
+self.graph_transformer = None
+self.forecasting_head = None
+self.entity_embeddings = None
+
+# Training components
+self.optimizer = None
+self.scheduler = None
+self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
+# Graph construction
+self.entity_graph = None
+self.temporal_samplers = {}
+
+def _default_config(self) -> Dict[str, Any]:
+"""Default configuration for Graph Transformer."""
+return {
+	'entity_embedding_dim': 64,
+	'temporal_embedding_dim': 32,
+	'transformer_dim': 128,
+	'num_heads': 8,
+	'num_layers': 4,
+	'dropout': 0.1,
+	'sequence_length': 96,
+	'prediction_horizon': 24,
+	'learning_rate': 0.001,
+	'batch_size': 32,
+	'max_epochs': 100,
+	'edge_threshold': 0.5,
+	'graph_update_frequency': 10
+}
+
+def build_model(self, n_entities: int, n_features: int,
+entity_features: Optional[Dict[str, Any]] = None) -> None:
+"""Build Graph Transformer architecture."""
+
+# Entity embeddings
+self.entity_embeddings = nn.Embedding(
+n_entities, self.config['entity_embedding_dim']
+)
+
+# Graph Transformer
+self.graph_transformer = GraphTransformerModel(
+input_dim=n_features + self.config['entity_embedding_dim'],
+hidden_dim=self.config['transformer_dim'],
+num_heads=self.config['num_heads'],
+num_layers=self.config['num_layers'],
+dropout=self.config['dropout']
+)
+
+# Forecasting head
+self.forecasting_head = ForecastingHead(
+input_dim=self.config['transformer_dim'],
+sequence_length=self.config['sequence_length'],
+prediction_horizon=self.config['prediction_horizon'],
+output_dim=1  # Single target variable
+)
+
+# Move to device
+self.entity_embeddings = self.entity_embeddings.to(self.device)
+self.graph_transformer = self.graph_transformer.to(self.device)
+self.forecasting_head = self.forecasting_head.to(self.device)
+
+# Initialize optimizer
+self.optimizer = torch.optim.Adam(
+list(self.entity_embeddings.parameters()) +
+list(self.graph_transformer.parameters()) +
+list(self.forecasting_head.parameters()),
+lr=self.config['learning_rate']
+)
+
+self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+self.optimizer, mode='min', factor=0.5, patience=10
+)
+
+def construct_entity_graph(self, time_series_data: Dict[str, pd.DataFrame],
+entity_metadata: Optional[pd.DataFrame] = None) -> Data:
+"""
+Construct graph connecting related time series entities.
+
+Args:
+time_series_data: Dictionary mapping entity_id to time series DataFrame
+entity_metadata: Optional metadata about entities (features, categories, etc.)
+"""
+
+entity_ids = list(time_series_data.keys())
+n_entities = len(entity_ids)
+
+# Create entity index mapping
+entity_to_idx = {entity_id: idx for idx, entity_id in enumerate(entity_ids)}
+
+# Calculate pairwise similarities for edge construction
+similarity_matrix = self._calculate_entity_similarities(time_series_data)
+
+# Construct edges based on similarity threshold
+edge_list = []
+edge_weights = []
+
+for i in range(n_entities):
+for j in range(i + 1, n_entities):
+similarity = similarity_matrix[i, j]
+
+if similarity > self.config['edge_threshold']:
+edge_list.extend([[i, j], [j, i]])  # Undirected edges
+edge_weights.extend([similarity, similarity])
+
+# Create node features
+node_features = self._create_node_features(time_series_data, entity_metadata)
+
+# Create PyTorch Geometric data object
+edge_index = torch.tensor(edge_list, dtype=torch.long).T
+edge_attr = torch.tensor(edge_weights, dtype=torch.float)
+x = torch.tensor(node_features, dtype=torch.float)
+
+graph_data = Data(
+x=x,
+edge_index=edge_index,
+edge_attr=edge_attr,
+entity_ids=entity_ids,
+entity_to_idx=entity_to_idx
+)
+
+self.entity_graph = graph_data
+
+return graph_data
+
+def fit(self, time_series_data: Dict[str, pd.DataFrame],
+target_column: str,
+entity_metadata: Optional[pd.DataFrame] = None,
+validation_data: Optional[Dict[str, pd.DataFrame]] = None) -> Dict[str, List[float]]:
+"""
+Train Graph Transformer on time series data.
+
+Args:
+time_series_data: Dictionary mapping entity_id to time series DataFrame
+target_column: Name of target column to forecast
+entity_metadata: Optional entity metadata
+validation_data: Optional validation data
+"""
+
+# Construct entity graph
+if self.entity_graph is None:
+self.construct_entity_graph(time_series_data, entity_metadata)
+
+# Prepare training data
+train_loader = self._create_data_loader(
+time_series_data, target_column, batch_size=self.config['batch_size']
+)
+
+val_loader = None
+if validation_data:
+val_loader = self._create_data_loader(
+validation_data, target_column, batch_size=self.config['batch_size']
+)
+
+# Training loop
+training_history = {'train_loss': [], 'val_loss': []}
+
+for epoch in range(self.config['max_epochs']):
+# Training phase
+train_loss = self._train_epoch(train_loader)
+training_history['train_loss'].append(train_loss)
+
+# Validation phase
+if val_loader:
+val_loss = self._validate_epoch(val_loader)
+training_history['val_loss'].append(val_loss)
+self.scheduler.step(val_loss)
+else:
+self.scheduler.step(train_loss)
+
+# Update entity graph periodically
+if epoch % self.config['graph_update_frequency'] == 0:
+self._update_entity_graph(time_series_data, entity_metadata)
+
+# Early stopping check
+if self._should_early_stop(training_history, patience=20):
+print(f"Early stopping at epoch {epoch}")
+break
+
+if epoch % 10 == 0:
+print(f"Epoch {epoch}: Train Loss = {train_loss:.4f}" +
+(f", Val Loss = {val_loss:.4f}" if val_loader else ""))
+
+return training_history
+
+def predict(self, time_series_data: Dict[str, pd.DataFrame],
+target_column: str,
+entity_ids: Optional[List[str]] = None) -> Dict[str, np.ndarray]:
+"""
+Generate forecasts for specified entities.
+
+Args:
+time_series_data: Dictionary mapping entity_id to time series DataFrame
+target_column: Name of target column to forecast
+entity_ids: List of entity IDs to forecast (all if None)
+"""
+
+if entity_ids is None:
+entity_ids = list(time_series_data.keys())
+
+# Set models to evaluation mode
+self.entity_embeddings.eval()
+self.graph_transformer.eval()
+self.forecasting_head.eval()
+
+predictions = {}
+
+with torch.no_grad():
+for entity_id in entity_ids:
+if entity_id not in time_series_data:
+continue
+
+# Prepare input data for entity
+entity_data = self._prepare_entity_data(
+time_series_data[entity_id], target_column, entity_id
+)
+
+# Get entity subgraph
+subgraph = self._sample_temporal_subgraph(entity_id)
+
+# Forward pass
+entity_prediction = self._predict_entity(entity_data, subgraph)
+predictions[entity_id] = entity_prediction.cpu().numpy()
+
+return predictions
+
+def _calculate_entity_similarities(self, time_series_data: Dict[str, pd.DataFrame]) -> np.ndarray:
+"""Calculate pairwise similarities between entities."""
+
+entity_ids = list(time_series_data.keys())
+n_entities = len(entity_ids)
+similarity_matrix = np.zeros((n_entities, n_entities))
+
+# Extract features for similarity calculation
+entity_features = {}
+for entity_id in entity_ids:
+ts_data = time_series_data[entity_id]
+
+# Calculate basic statistical features
+features = []
+for col in ts_data.select_dtypes(include=[np.number]).columns:
+series = ts_data[col].dropna()
+if len(series) > 0:
+features.extend([
+series.mean(),
+series.std(),
+series.skew() if len(series) > 2 else 0,
+series.kurt() if len(series) > 3 else 0
+])
+
+entity_features[entity_id] = np.array(features)
+
+# Calculate pairwise cosine similarities
+for i, entity_i in enumerate(entity_ids):
+for j, entity_j in enumerate(entity_ids):
+if i == j:
+similarity_matrix[i, j] = 1.0
+else:
+feat_i = entity_features[entity_i]
+feat_j = entity_features[entity_j]
+
+# Ensure same length
+min_len = min(len(feat_i), len(feat_j))
+if min_len > 0:
+feat_i = feat_i[:min_len]
+feat_j = feat_j[:min_len]
+
+# Cosine similarity
+norm_i = np.linalg.norm(feat_i)
+norm_j = np.linalg.norm(feat_j)
+
+if norm_i > 0 and norm_j > 0:
+similarity = np.dot(feat_i, feat_j) / (norm_i * norm_j)
+similarity_matrix[i, j] = max(0, similarity)  # Keep positive similarities
+
+return similarity_matrix
+
+def _create_node_features(self, time_series_data: Dict[str, pd.DataFrame],
+entity_metadata: Optional[pd.DataFrame] = None) -> np.ndarray:
+"""Create node features for graph construction."""
+
+entity_ids = list(time_series_data.keys())
+node_features = []
+
+for entity_id in entity_ids:
+features = []
+
+# Time series statistical features
+ts_data = time_series_data[entity_id]
+numeric_cols = ts_data.select_dtypes(include=[np.number]).columns
+
+for col in numeric_cols:
+series = ts_data[col].dropna()
+if len(series) > 0:
+features.extend([
+series.mean(),
+series.std(),
+series.min(),
+series.max()
+])
+else:
+features.extend([0, 0, 0, 0])
+
+# Entity metadata features (if available)
+if entity_metadata is not None and entity_id in entity_metadata.index:
+metadata_features = entity_metadata.loc[entity_id].values
+features.extend(metadata_features)
+
+node_features.append(features)
+
+# Pad features to same length
+max_len = max(len(f) for f in node_features)
+padded_features = []
+
+for features in node_features:
+padded = features + [0] * (max_len - len(features))
+padded_features.append(padded)
+
+return np.array(padded_features, dtype=np.float32)
+
+def _train_epoch(self, data_loader) -> float:
+"""Train for one epoch."""
+
+self.entity_embeddings.train()
+self.graph_transformer.train()
+self.forecasting_head.train()
+
+total_loss = 0.0
+num_batches = 0
+
+for batch in data_loader:
+self.optimizer.zero_grad()
+
+# Forward pass
+loss = self._compute_batch_loss(batch)
+
+# Backward pass
+loss.backward()
+torch.nn.utils.clip_grad_norm_(
+list(self.entity_embeddings.parameters()) +
+list(self.graph_transformer.parameters()) +
+list(self.forecasting_head.parameters()),
+max_norm=1.0
+)
+self.optimizer.step()
+
+total_loss += loss.item()
+num_batches += 1
+
+return total_loss / num_batches if num_batches > 0 else 0.0
+
+def _validate_epoch(self, data_loader) -> float:
+"""Validate for one epoch."""
+
+self.entity_embeddings.eval()
+self.graph_transformer.eval()
+self.forecasting_head.eval()
+
+total_loss = 0.0
+num_batches = 0
+
+with torch.no_grad():
+for batch in data_loader:
+loss = self._compute_batch_loss(batch)
+total_loss += loss.item()
+num_batches += 1
+
+return total_loss / num_batches if num_batches > 0 else 0.0
+
+
+class GraphTransformerModel(nn.Module):
+"""Graph Transformer model for processing entity relationships."""
+
+def __init__(self, input_dim: int, hidden_dim: int, num_heads: int,
+num_layers: int, dropout: float = 0.1):
+super(GraphTransformerModel, self).__init__()
+
+self.input_projection = nn.Linear(input_dim, hidden_dim)
+
+self.transformer_layers = nn.ModuleList([
+TransformerConv(
+in_channels=hidden_dim,
+out_channels=hidden_dim,
+heads=num_heads,
+dropout=dropout,
+concat=False
+) for _ in range(num_layers)
+])
+
+self.norm_layers = nn.ModuleList([
+nn.LayerNorm(hidden_dim) for _ in range(num_layers)
+])
+
+self.dropout = nn.Dropout(dropout)
+
+def forward(self, x: torch.Tensor, edge_index: torch.Tensor,
+batch: Optional[torch.Tensor] = None) -> torch.Tensor:
+"""Forward pass through Graph Transformer."""
+
+# Input projection
+h = self.input_projection(x)
+
+# Apply transformer layers with residual connections
+for transformer_layer, norm_layer in zip(self.transformer_layers, self.norm_layers):
+h_new = transformer_layer(h, edge_index)
+h = norm_layer(h + self.dropout(h_new))  # Residual connection
+
+return h
+
+
+class ForecastingHead(nn.Module):
+"""Forecasting head for generating predictions."""
+
+def __init__(self, input_dim: int, sequence_length: int,
+prediction_horizon: int, output_dim: int):
+super(ForecastingHead, self).__init__()
+
+self.sequence_length = sequence_length
+self.prediction_horizon = prediction_horizon
+
+# Temporal attention mechanism
+self.temporal_attention = nn.MultiheadAttention(
+embed_dim=input_dim,
+num_heads=8,
+dropout=0.1,
+batch_first=True
+)
+
+# Forecasting layers
+self.forecasting_layers = nn.Sequential(
+nn.Linear(input_dim, input_dim // 2),
+nn.ReLU(),
+nn.Dropout(0.1),
+nn.Linear(input_dim // 2, prediction_horizon * output_dim)
+)
+
+def forward(self, node_embeddings: torch.Tensor,
+temporal_sequences: torch.Tensor) -> torch.Tensor:
+"""Generate forecasts using node embeddings and temporal sequences."""
+
+# Apply temporal attention to sequences
+attended_sequences, _ = self.temporal_attention(
+temporal_sequences, temporal_sequences, temporal_sequences
+)
+
+# Combine with node embeddings
+# Assuming node_embeddings shape: (batch_size, input_dim)
+# and attended_sequences shape: (batch_size, seq_len, input_dim)
+
+# Pool temporal information
+pooled_temporal = torch.mean(attended_sequences, dim=1)  # (batch_size, input_dim)
+
+# Combine node and temporal information
+combined_features = node_embeddings + pooled_temporal
+
+# Generate predictions
+predictions = self.forecasting_layers(combined_features)
+
+# Reshape to (batch_size, prediction_horizon, output_dim)
+batch_size = predictions.shape[0]
+predictions = predictions.view(batch_size, self.prediction_horizon, -1)
+
+return predictions
+	
+\end{lstlisting}
+
+\begin{marginfigure}[-2cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/13.3%20Graph%20Transformer%20for%20Time%20Series.py
+	}
+\end{marginfigure}
+
+
+\par This advanced forecasting framework provides:
+
+\begin{enumerate}
+	\item \textbf{Hybrid Statistical-ML Models:} Sophisticated combination of traditional and modern approaches
+
+\item \textbf{Reinforcement Learning Ensembles:} Adaptive weight learning through environmental interaction
+
+\item \textbf{Graph-Based Forecasting:} Leveraging entity relationships for improved predictions
+
+\item \textbf{Dynamic Adaptation:} Real-time model selection and weight adjustment based on performance
+\end{enumerate}
+
+\par The framework enables practitioners to build state-of-the-art forecasting systems that adapt to changing conditions while leveraging multiple modeling paradigms for robust and accurate predictions across diverse time series scenarios.

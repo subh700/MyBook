@@ -1,0 +1,227 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% kaobook
+% LaTeX Template (CLEAN FIXED)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[
+a4paper,
+fontsize=10pt,
+twoside=true,
+%open=any,
+%chapterentrydots=true,
+numbers=noenddot
+]{kaobook}
+
+% ----------- ESSENTIAL PACKAGE FIXES -----------
+\usepackage{xcolor}
+\definecolor{terminalbg}{rgb}{0.97,0.97,0.97}
+\definecolor{terminalborder}{rgb}{0.5,0.5,0.5}
+\usepackage{geometry}
+
+\usepackage{fancyhdr}
+
+\usepackage{scrlayer-scrpage}
+\usepackage{blindtext}
+\usepackage{tcolorbox}
+\usepackage{tikz}
+% DO NOT load geometry or fancyhdr or scrlayer-scrpage here.
+
+% ----------- DEFAULT LISTINGS AND FIGURE PATHS -----------
+\usepackage{listings}
+\lstset{
+	basicstyle=\ttfamily\small,
+	columns=fullflexible,
+	keepspaces=true,
+	showstringspaces=false
+}
+\graphicspath{{examples/documentation/images/}{images/}}
+
+% ----------- BIBLIOGRAPHY -----------
+\usepackage{kaobiblio}
+\addbibresource{main.bib}
+
+% ----------- KAOBOOK CLASSES/THEOREMS -----------
+\usepackage[framed=true]{kaotheorems}
+
+% ----------- HYPERREFS AND MISC. -----------
+\usepackage{kaorefs}
+\usepackage[english=british]{csquotes}
+\ifxetexorluatex
+\usepackage{polyglossia}
+\setmainlanguage{english}
+\else
+\usepackage[english]{babel}
+\fi
+\usepackage{qrcode}
+
+\makeindex[columns=3, title=Alphabetical Index, intoc]
+\makeglossaries
+\input{glossary.tex}
+\makenomenclature
+
+% ----------- HEADER STRIP CUSTOMIZATION (Optional) -----------
+% Use only if you want a custom TikZ header on every outer margin:
+% Remove if default kaobook headers are sufficient for your needs.
+
+% \AddToShipoutPictureBG{%
+	%   \begin{tikzpicture}[remember picture, overlay]
+		%   % Left strip (even pages)
+		%   \ifodd\value{page}
+		%     \fill[headerbg] ([xshift=-1.5cm]current page.north east) rectangle ([xshift=0cm,yshift=-85ex]current page.south east);
+		%   \else
+		%     \fill[headerbg] ([xshift=0cm]current page.north west) rectangle ([xshift=1.5cm,yshift=-85ex]current page.south west);
+		%   \fi
+		%   \end{tikzpicture}
+	% }
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{document}
+	
+	\subject{Time Series}
+	\title[Data Preparation: {\normalfont\texttt{Foundations and Modern Practice}}]{Data Preparation: {\normalfont\texttt{Foundations and Modern Practice}}}
+	\subtitle{A Comprehensive Guide to Professional Time Series Data Preprocessing}
+	\author[S Kumar]{Subham Kumar\thanks{A \LaTeX\ lover}}
+	\date{\today}
+	\publishers{An Awesome Publisher}
+	
+	\frontmatter
+	
+	\makeatletter
+	\uppertitleback{\@titlehead}
+	\lowertitleback{
+		\textbf{Disclaimer}\\
+		You can edit this page to suit your needs. This page is based on the corresponding page of Ken Arroyo Ohori's thesis, with minimal changes.
+		
+		\medskip
+		\textbf{No copyright}\\
+		\cczero\ This book is released into the public domain using the CC0 code.
+		
+		To view a copy of the CC0 code, visit: \\\url{http://creativecommons.org/publicdomain/zero/1.0/}
+		
+		\medskip
+		\textbf{Colophon} \\
+		This document was typeset with the help of \href{https://sourceforge.net/projects/koma-script/}{\KOMAScript} and \href{https://www.latex-project.org/}{\LaTeX} using the \href{https://github.com/fmarotta/kaobook/}{kaobook} class.
+		
+		The source code of this book is available at:\\\url{https://github.com/fmarotta/kaobook}
+	}
+	\makeatother
+	
+	\dedication{
+		The harmony of the world is made manifest in Form and Number, and the heart and soul and all the poetry of Natural Philosophy are embodied in the concept of mathematical beauty.\\
+		\flushright -- D'Arcy Wentworth Thompson
+	}
+	
+	\maketitle
+	
+	\input{chapters/preface.tex}
+	\index{preface}
+	
+	\begingroup
+	\etocstandarddisplaystyle
+	\etocstandardlines
+	
+	\tableofcontents
+	\listoffigures
+	\let\cleardoublepage\bigskip
+	\let\clearpage\bigskip
+	\listoftables
+	\endgroup
+	
+	\mainmatter
+	\setchapterstyle{kao}
+	
+	\pagelayout{wide}
+	\addpart{\textbf{Part I} \\ FOUNDATIONS}
+	\pagelayout{margin}
+	\input{chapters/introduction.tex}
+	\input{chapters/options.tex}
+	\input{chapters/textnotes.tex}
+	\pagelayout{wide}
+	\addpart{\textbf{Part II} \\ CORE PREPROCESSING TECHNIQUES}
+	\pagelayout{margin}
+	\input{chap/ch4}
+	\input{chap/ch5}
+	\input{chap/ch6}
+	\pagelayout{wide}
+	\addpart{\textbf{Part III} \\ ADVANCED TRANSFORMATION METHODS}
+	\pagelayout{margin}
+	\input{chap/ch7}
+	\input{chap/ch8}
+	\input{chap/ch9}
+	\pagelayout{wide}
+	\addpart{\textbf{Part IV} \\ VALIDATION AND EVALUATION}
+	\pagelayout{margin}
+	\input{chap/ch10}
+	\input{chap/ch11}
+	\input{chap/ch12}
+	\pagelayout{wide}
+	\addpart{\textbf{Part V} \\ MODERN PRACTICES AND TOOLS}
+	\pagelayout{margin}
+	\input{chap/ch13}
+	\input{chap/ch14}
+	\input{chap/ch15}
+	\pagelayout{wide}
+	\addpart{\textbf{Part VI} \\ APPLICATIONS AND CASE STUDIES}
+	\pagelayout{margin}
+	\input{chap/ch16}
+	\input{chap/ch17}
+	
+	\pagelayout{margin}
+	\input{chapters/figsntabs.tex}
+	\input{chapters/references.tex}
+	
+	\pagelayout{wide}
+	\addpart{Design and Additional Features}
+	\pagelayout{margin}
+	\input{chapters/layout.tex}
+	\input{chapters/mathematics.tex}
+	
+	\appendix
+	\pagelayout{wide}
+	\addpart{Appendix}
+	\pagelayout{margin}
+	\input{chapters/appendix.tex}
+	
+	\backmatter
+	\setchapterstyle{plain}
+	
+	\defbibnote{bibnote}{Here are the references in citation order.\par\bigskip}
+	\printbibliography[heading=bibintoc, title=Bibliography, prenote=bibnote]
+	
+	\nomenclature{$c$}{Speed of light in a vacuum inertial frame}
+	\nomenclature{$h$}{Planck constant}
+	\renewcommand{\nomname}{Notation}
+	\renewcommand{\nompreamble}{The next list describes several symbols that will be later used within the body of the document.}
+	\printnomenclature
+	
+	\vspace{1cm}
+	{\usekomafont{chapter}Greek Letters with Pronunciations} \\[2ex]
+	\begin{center}
+		\newcommand{\pronounced}[1]{\hspace*{.2em}\small\textit{#1}}
+		\begin{tabular}{l l @{\hspace*{3em}} l l}
+			\toprule
+			Character & Name & Character & Name \\ 
+			\midrule
+			$\alpha$ & alpha \pronounced{AL-fuh} & $\nu$ & nu \pronounced{NEW} \\
+			$\beta$ & beta \pronounced{BAY-tuh} & $\xi$, $\Xi$ & xi \pronounced{KSIGH} \\ 
+			$\gamma$, $\Gamma$ & gamma \pronounced{GAM-muh} & o & omicron \pronounced{OM-uh-CRON} \\
+			$\delta$, $\Delta$ & delta \pronounced{DEL-tuh} & $\pi$, $\Pi$ & pi \pronounced{PIE} \\
+			$\epsilon$ & epsilon \pronounced{EP-suh-lon} & $\rho$ & rho \pronounced{ROW} \\
+			$\zeta$ & zeta \pronounced{ZAY-tuh} & $\sigma$, $\Sigma$ & sigma \pronounced{SIG-muh} \\
+			$\eta$ & eta \pronounced{AY-tuh} & $\tau$ & tau \pronounced{TOW (as in cow)} \\
+			$\theta$, $\Theta$ & theta \pronounced{THAY-tuh} & $\upsilon$, $\Upsilon$ & upsilon \pronounced{OOP-suh-LON} \\
+			$\iota$ & iota \pronounced{eye-OH-tuh} & $\phi$, $\Phi$ & phi \pronounced{FEE, or FI (as in hi)} \\
+			$\kappa$ & kappa \pronounced{KAP-uh} & $\chi$ & chi \pronounced{KI (as in hi)} \\
+			$\lambda$, $\Lambda$ & lambda \pronounced{LAM-duh} & $\psi$, $\Psi$ & psi \pronounced{SIGH, or PSIGH} \\
+			$\mu$ & mu \pronounced{MEW} & $\omega$, $\Omega$ & omega \pronounced{oh-MAY-guh} \\
+			\bottomrule
+		\end{tabular} \\[1.5ex]
+		Capitals shown are the ones that differ from Roman capitals.
+	\end{center}
+	
+	\setglossarystyle{listgroup}
+	\printglossary[title=Special Terms, toctitle=List of Terms]
+	\printindex
+	
+\end{document}

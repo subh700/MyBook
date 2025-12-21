@@ -1,0 +1,299 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% BIBLIOGRAPHY FIX FOR YOUR KAOBOOK DOCUMENT
+% Replace the bibliography section in your main.tex file
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%----------------------------------------------------------------------------------------
+% STEP 1: REPLACE YOUR CURRENT BIBLIOGRAPHY SETUP
+% Find this line in your document and REPLACE it:
+%----------------------------------------------------------------------------------------
+
+% OLD CODE (REMOVE THIS):
+% \usepackage{kaobiblio}
+% \addbibresource{main.bib}
+
+% NEW CODE (USE THIS INSTEAD):
+\usepackage[
+    backend=biber,
+    style=numeric,           % Numbered citations [1], [2], etc.
+    citestyle=numeric-comp,  % Compressed citations [1-3, 5]
+    bibstyle=numeric,        % Numbered bibliography
+    sorting=none,            % Order by appearance
+    sortcites=true,          % Sort multiple citations
+    backref=true,            % Back references to pages
+    hyperref=true,           % Clickable links
+    url=false,               % Hide URLs
+    isbn=false,              % Hide ISBNs
+    doi=true,                % Show DOIs
+    maxcitenames=2,          % Max 2 names in citations
+    maxbibnames=99,          % All names in bibliography
+    giveninits=true,         % Use initials
+]{kaobiblio}
+
+\addbibresource{main.bib} % Your bibliography file
+
+%----------------------------------------------------------------------------------------
+% STEP 2: KEEP YOUR EXISTING PACKAGES (DON'T CHANGE THESE)
+%----------------------------------------------------------------------------------------
+
+% Keep all your existing packages:
+\usepackage[framed=true]{kaotheorems}
+\usepackage{kaorefs}
+\usepackage{qrcode}
+\usepackage{listings}
+% ... etc (keep all your other packages)
+
+%----------------------------------------------------------------------------------------
+% STEP 3: YOUR DOCUMENT STRUCTURE (KEEP AS IS)
+%----------------------------------------------------------------------------------------
+
+% Keep your entire document structure as it is:
+% \begin{document}
+% \frontmatter
+% \maketitle
+% \input{chapters/preface.tex}
+% \tableofcontents
+% \mainmatter
+% ... all your chapters ...
+
+%----------------------------------------------------------------------------------------
+% STEP 4: REPLACE YOUR BIBLIOGRAPHY PRINTING
+%----------------------------------------------------------------------------------------
+
+% Find this section near the end of your document:
+% OLD CODE (around line with \printbibliography):
+% \printbibliography[heading=bibintoc, title=Bibliography, prenote=bibnote]
+
+% REPLACE WITH:
+\printbibliography[
+    heading=bibintoc, 
+    title=Bibliography, 
+    prenote={Here are the references in citation order with numbers.}
+]
+
+%----------------------------------------------------------------------------------------
+% STEP 5: COMPILATION INSTRUCTIONS
+%----------------------------------------------------------------------------------------
+
+% IMPORTANT: You MUST compile in this order:
+% 1. pdflatex ori_main.tex
+% 2. biber ori_main
+% 3. pdflatex ori_main.tex  
+% 4. pdflatex ori_main.tex
+
+% Or use: latexmk -pdf -biber ori_main.tex
+
+%----------------------------------------------------------------------------------------
+% COMPLETE DOCUMENT TEMPLATE (MODIFY YOUR EXISTING FILE)
+%----------------------------------------------------------------------------------------
+
+\documentclass[
+a4paper,
+fontsize=10pt,
+twoside=true,
+numbers=noenddot,
+]{kaobook}
+
+\ifxetexorluatex
+\usepackage{polyglossia}
+\setmainlanguage{english}
+\else
+\usepackage[english]{babel}
+\fi
+\usepackage[english=british]{csquotes}
+
+\usepackage{blindtext}
+
+%----------------------------------------------------------------------------------------
+% FIXED BIBLIOGRAPHY SETUP (NUMBERED STYLE)
+%----------------------------------------------------------------------------------------
+\usepackage[
+    backend=biber,
+    style=numeric,
+    citestyle=numeric-comp,
+    bibstyle=numeric,
+    sorting=none,
+    sortcites=true,
+    backref=true,
+    hyperref=true,
+    url=false,
+    isbn=false,
+    doi=true,
+    maxcitenames=2,
+    maxbibnames=99,
+    giveninits=true,
+]{kaobiblio}
+\addbibresource{main.bib}
+
+% Keep your other packages
+\usepackage[framed=true]{kaotheorems}
+\usepackage{kaorefs}
+\usepackage{qrcode}
+\usepackage{listings}
+
+\lstset{
+basicstyle=\ttfamily\small,
+columns=fullflexible,
+keepspaces=true,
+showstringspaces=false
+}
+
+\lstdefinestyle{mypython}{
+language=Python,
+backgroundcolor=\color{gray!10},
+commentstyle=\color{green!50!black},
+keywordstyle=\color{blue},
+stringstyle=\color{red},
+numberstyle=\tiny\color{gray},
+basicstyle=\ttfamily,
+breaklines=true,
+showstringspaces=false,
+frame=single,
+}
+
+\graphicspath{{examples/documentation/images/}{images/}}
+\makeindex[columns=3, title=Alphabetical Index, intoc]
+\makeglossaries
+\makenomenclature
+
+%----------------------------------------------------------------------------------------
+% YOUR DOCUMENT CONTENT (KEEP EVERYTHING THE SAME)
+%----------------------------------------------------------------------------------------
+
+\begin{document}
+
+% Keep all your front matter
+\frontmatter
+\subject{Time Series}
+\title[Data Preparation: {\normalfont\texttt{Foundations and Modern Practice}}]{Data Preparation: {\normalfont\texttt{Foundations and Modern Practice}}}
+\subtitle{A Comprehensive Guide to Professional Time Series Data Preprocessing}
+\author[S Kumar]{Subham Kumar\thanks{A \LaTeX\ lover}}
+\date{\today}
+\publishers{An Awesome Publisher}
+
+% Keep your copyright page, dedication, etc.
+\makeatletter
+\uppertitleback{\@titlehead}
+\lowertitleback{
+\textbf{Disclaimer}\\
+You can edit this page to suit your needs. For instance, here we have a no copyright statement, a colophon and some other information. This page is based on the corresponding page of Ken Arroyo Ohori's thesis, with minimal changes.
+
+\medskip
+
+\textbf{No copyright}\\
+\cczero\ This book is released into the public domain using the CC0 code. To the extent possible under law, I waive all copyright and related or neighbouring rights to this work.
+
+To view a copy of the CC0 code, visit: \\\url{http://creativecommons.org/publicdomain/zero/1.0/}
+
+\medskip
+
+\textbf{Colophon} \\
+This document was typeset with the help of \href{https://sourceforge.net/projects/koma-script/}{\KOMAScript} and \href{https://www.latex-project.org/}{\LaTeX} using the \href{https://github.com/fmarotta/kaobook/}{kaobook} class.
+
+The source code of this book is available at:\\\url{https://github.com/fmarotta/kaobook}
+
+(You are welcome to contribute!)
+
+\medskip
+
+\textbf{Publisher} \\
+First printed in May 2019 by \@publishers
+}
+\makeatother
+
+\dedication{
+The harmony of the world is made manifest in Form and Number, and the heart and soul and all the poetry of Natural Philosophy are embodied in the concept of mathematical beauty.\\
+\flushright -- D'Arcy Wentworth Thompson
+}
+
+\maketitle
+
+% Keep your preface, TOC, etc.
+\input{chapters/preface.tex}
+\index{preface}
+
+\begingroup
+\setlength{\textheight}{230\hscale}
+\etocstandarddisplaystyle
+\etocstandardlines
+\tableofcontents
+\listoffigures
+\let\cleardoublepage\bigskip
+\let\clearpage\bigskip
+\listoftables
+\endgroup
+
+% Keep all your main matter exactly the same
+\mainmatter
+\setchapterstyle{kao}
+
+\pagelayout{wide}
+\addpart{\textbf{Part I} \\ FOUNDATIONS}
+\pagelayout{margin}
+
+\setchapterstyle{kao}
+\input{chapters/introduction.tex}
+\input{chapters/options.tex}
+\input{chapters/textnotes.tex}
+
+% ... keep all your other chapters exactly the same ...
+
+%----------------------------------------------------------------------------------------
+% FIXED BIBLIOGRAPHY SECTION
+%----------------------------------------------------------------------------------------
+
+\backmatter
+\setchapterstyle{plain}
+
+% The bibliography needs to be compiled with biber
+\defbibnote{bibnote}{Here are the references in citation order with numbers.\par\bigskip}
+\printbibliography[heading=bibintoc, title=Bibliography, prenote=bibnote]
+
+% Keep your other back matter
+\nomenclature{$c$}{Speed of light in a vacuum inertial frame}
+\nomenclature{$h$}{Planck constant}
+\renewcommand{\nomname}{Notation}
+\renewcommand{\nompreamble}{The next list describes several symbols that will be later used within the body of the document.}
+\printnomenclature
+
+% ... keep all your other back matter sections ...
+
+\printindex
+
+\end{document}
+
+%----------------------------------------------------------------------------------------
+% TROUBLESHOOTING CHECKLIST
+%----------------------------------------------------------------------------------------
+
+% If bibliography still doesn't work:
+% 
+% 1. Make sure you have \cite{} commands in your chapters
+% 2. Check that main.bib exists and has proper format  
+% 3. Delete these files and recompile:
+%    - ori_main.aux
+%    - ori_main.bbl  
+%    - ori_main.bcf
+%    - ori_main.blg
+% 4. Run compilation sequence: pdflatex → biber → pdflatex → pdflatex
+% 5. If still empty, add \nocite{*} before \printbibliography to show all references
+
+%----------------------------------------------------------------------------------------
+% SAMPLE .BIB ENTRIES (for testing)
+%----------------------------------------------------------------------------------------
+
+% Add these to your main.bib file to test:
+%
+% @article{test1,
+%     title={Sample Article},
+%     author={Author, First},
+%     journal={Test Journal},
+%     year={2024}
+% }
+%
+% @book{test2,
+%     title={Sample Book},
+%     author={Writer, Good},
+%     publisher={Test Publisher},
+%     year={2023}
+% }

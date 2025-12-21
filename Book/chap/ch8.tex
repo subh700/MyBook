@@ -1,0 +1,1377 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{ Feature Engineering for Time Series}
+
+\par Feature engineering in time series transforms raw temporal data into informative inputs that capture underlying patterns, dependencies, and domain-specific characteristics essential for accurate modeling. This chapter presents comprehensive approaches from basic lag features to sophisticated domain-specific transformations.
+
+\section{Temporal Feature Creation}
+\subsection{Calendar and Cyclical Features}
+\textbf{Comprehensive Temporal Feature Engineering:}
+\begin{marginfigure}[1.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/8.1%20Comprehensive%20Temporal%20Feature%20Engineering.py
+	}
+\end{marginfigure}
+
+
+\begin{lstlisting}[style=mypython] def def create_comprehensive_temporal_features(data, timestamp_col='timestamp', 
+	include_interactions=True, 
+	business_calendar=None):
+	"""
+	Create extensive temporal features capturing multiple time scales and patterns.
+	"""
+	
+	# Ensure timestamp is datetime
+	if not pd.api.types.is_datetime64_any_dtype(data[timestamp_col]):
+	data[timestamp_col] = pd.to_datetime(data[timestamp_col])
+	
+	feature_df = data.copy()
+	
+	# Basic temporal components
+	feature_df['year'] = feature_df[timestamp_col].dt.year
+	feature_df['quarter'] = feature_df[timestamp_col].dt.quarter
+	feature_df['month'] = feature_df[timestamp_col].dt.month
+	feature_df['week_of_year'] = feature_df[timestamp_col].dt.isocalendar().week
+	feature_df['day_of_year'] = feature_df[timestamp_col].dt.dayofyear
+	feature_df['day_of_month'] = feature_df[timestamp_col].dt.day
+	feature_df['day_of_week'] = feature_df[timestamp_col].dt.dayofweek
+	feature_df['hour'] = feature_df[timestamp_col].dt.hour
+	feature_df['minute'] = feature_df[timestamp_col].dt.minute
+	
+	# Cyclical encoding for periodic features
+	cyclical_features = {
+		'month': 12,
+		'day_of_month': 31,
+		'day_of_week': 7,
+		'hour': 24,
+		'minute': 60,
+		'day_of_year': 365
+	}
+	
+	for feature, period in cyclical_features.items():
+	if feature in feature_df.columns:
+	feature_df[f'{feature}_sin'] = np.sin(2 * np.pi * feature_df[feature] / period)
+	feature_df[f'{feature}_cos'] = np.cos(2 * np.pi * feature_df[feature] / period)
+	
+	# Weekend/weekday indicators
+	feature_df['is_weekend'] = (feature_df['day_of_week'] >= 5).astype(int)
+	feature_df['is_weekday'] = (feature_df['day_of_week'] < 5).astype(int)
+	
+	# Month characteristics
+	feature_df['is_month_start'] = feature_df[timestamp_col].dt.is_month_start.astype(int)
+	feature_df['is_month_end'] = feature_df[timestamp_col].dt.is_month_end.astype(int)
+	feature_df['is_quarter_start'] = feature_df[timestamp_col].dt.is_quarter_start.astype(int)
+	feature_df['is_quarter_end'] = feature_df[timestamp_col].dt.is_quarter_end.astype(int)
+	
+	# Business calendar features
+	if business_calendar is not None:
+	feature_df = add_business_calendar_features(feature_df, timestamp_col, business_calendar)
+	
+	# Time since epoch (for trend modeling)
+	epoch = pd.Timestamp('1970-01-01')
+	feature_df['days_since_epoch'] = (feature_df[timestamp_col] - epoch).dt.days
+	feature_df['hours_since_epoch'] = (feature_df[timestamp_col] - epoch).dt.total_seconds() / 3600
+	
+	# Interaction features
+	if include_interactions:
+	# Hour-day of week interactions (capture weekly patterns within days)
+	feature_df['hour_dow_interaction'] = feature_df['hour'] * feature_df['day_of_week']
+	
+	# Month-year interactions (capture yearly evolution of seasonal patterns)
+	feature_df['month_year_interaction'] = feature_df['month'] * (feature_df['year'] - feature_df['year'].min())
+	
+	# Weekend-hour interactions
+	feature_df['weekend_hour_interaction'] = feature_df['is_weekend'] * feature_df['hour']
+	
+	return feature_df
+	
+	def add_business_calendar_features(data, timestamp_col, business_calendar):
+	"""
+	Add business-specific calendar features.
+	
+	business_calendar should be a dict with:
+	- 'holidays': list of holiday dates
+	- 'business_hours': tuple of (start_hour, end_hour)
+	- 'business_days': list of weekdays (0=Monday, 6=Sunday)
+	"""
+	
+	# Holiday indicators
+	if 'holidays' in business_calendar:
+	holiday_dates = pd.to_datetime(business_calendar['holidays'])
+	data['is_holiday'] = data[timestamp_col].dt.date.isin(holiday_dates.date).astype(int)
+	
+	# Days before/after holidays
+	data['days_to_holiday'] = np.inf
+	data['days_from_holiday'] = np.inf
+	
+	for _, row in data.iterrows():
+	current_date = row[timestamp_col].date()
+	
+	# Find nearest holiday
+	future_holidays = holiday_dates[holiday_dates.date > current_date]
+	past_holidays = holiday_dates[holiday_dates.date < current_date]
+	
+	if len(future_holidays) > 0:
+	days_to = (future_holidays.min().date() - current_date).days
+	data.loc[row.name, 'days_to_holiday'] = days_to
+	
+	if len(past_holidays) > 0:
+	days_from = (current_date - past_holidays.max().date()).days
+	data.loc[row.name, 'days_from_holiday'] = days_from
+	
+	# Replace inf with reasonable max values
+	data['days_to_holiday'] = data['days_to_holiday'].replace(np.inf, 365)
+	data['days_from_holiday'] = data['days_from_holiday'].replace(np.inf, 365)
+	
+	# Business hours indicator
+	if 'business_hours' in business_calendar:
+	start_hour, end_hour = business_calendar['business_hours']
+	data['is_business_hours'] = (
+	(data[timestamp_col].dt.hour >= start_hour) & 
+	(data[timestamp_col].dt.hour < end_hour)
+	).astype(int)
+	
+	# Business days indicator
+	if 'business_days' in business_calendar:
+	business_days_set = set(business_calendar['business_days'])
+	data['is_business_day'] = data[timestamp_col].dt.dayofweek.isin(business_days_set).astype(int)
+	
+	return data
+\end{lstlisting}
+
+\subsection{Advanced Lag Feature Engineering}
+\textbf{Adaptive Lag Selection and Creation:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/8.1%20Adaptive%20Lag%20Selection%20and%20Creation.py
+	}
+\end{marginfigure}
+\begin{lstlisting}[style=mypython] def class AdaptiveLagFeatureEngineer:
+	"""
+	Intelligent lag feature creation with automatic selection based on
+	autocorrelation analysis and business domain knowledge.
+	"""
+	
+	def __init__(self, max_lags=50, significance_threshold=0.05, domain_lags=None):
+	self.max_lags = max_lags
+	self.significance_threshold = significance_threshold
+	self.domain_lags = domain_lags or []
+	self.selected_lags = []
+	
+	def analyze_autocorrelation_structure(self, series, plot=False):
+	"""
+	Analyze autocorrelation structure to identify meaningful lags.
+	"""
+	from statsmodels.tsa.stattools import acf, pacf
+	from statsmodels.stats.diagnostic import acorr_ljungbox
+	
+	# Calculate ACF and PACF
+	acf_values, acf_confint = acf(
+	series.dropna(), 
+	nlags=self.max_lags,
+	alpha=self.significance_threshold,
+	missing='drop'
+	)
+	
+	pacf_values, pacf_confint = pacf(
+	series.dropna(),
+	nlags=self.max_lags,
+	alpha=self.significance_threshold
+	)
+	
+	# Identify significant lags
+	significant_acf_lags = []
+	significant_pacf_lags = []
+	
+	for lag in range(1, len(acf_values)):
+	# Check if ACF value is outside confidence interval
+	if (acf_values[lag] < acf_confint[lag, 0] or 
+	acf_values[lag] > acf_confint[lag, 1]):
+	significant_acf_lags.append(lag)
+	
+	# Check if PACF value is outside confidence interval  
+	if lag < len(pacf_values):
+	if (pacf_values[lag] < pacf_confint[lag, 0] or 
+	pacf_values[lag] > pacf_confint[lag, 1]):
+	significant_pacf_lags.append(lag)
+	
+	# Ljung-Box test for residual autocorrelation
+	ljung_box_result = acorr_ljungbox(series.dropna(), lags=min(20, len(series)//5))
+	
+	analysis_results = {
+		'acf_values': acf_values,
+		'pacf_values': pacf_values,
+		'significant_acf_lags': significant_acf_lags,
+		'significant_pacf_lags': significant_pacf_lags,
+		'ljung_box_pvalues': ljung_box_result['lb_pvalue'],
+		'recommended_lags': self._recommend_lags(significant_acf_lags, significant_pacf_lags)
+	}
+	
+	if plot:
+	self._plot_autocorrelation_analysis(analysis_results)
+	
+	return analysis_results
+	
+	def _recommend_lags(self, acf_lags, pacf_lags, importance_weights=None):
+	"""
+	Recommend lags based on statistical significance and domain knowledge.
+	"""
+	if importance_weights is None:
+	importance_weights = {'acf': 0.6, 'pacf': 0.3, 'domain': 0.1}
+	
+	# Combine significant lags from ACF and PACF
+	all_lags = set(acf_lags + pacf_lags + self.domain_lags)
+	
+	# Score each lag
+	lag_scores = {}
+	
+	for lag in all_lags:
+	score = 0
+	
+	# ACF significance
+	if lag in acf_lags:
+	score += importance_weights['acf']
+	
+	# PACF significance
+	if lag in pacf_lags:
+	score += importance_weights['pacf']
+	
+	# Domain knowledge
+	if lag in self.domain_lags:
+	score += importance_weights['domain']
+	
+	# Penalty for very high lags (prefer parsimony)
+	if lag > 30:
+	score *= 0.8
+	elif lag > 50:
+	score *= 0.6
+	
+	lag_scores[lag] = score
+	
+	# Select top lags
+	sorted_lags = sorted(lag_scores.keys(), key=lambda x: lag_scores[x], reverse=True)
+	
+	# Return top lags with minimum score threshold
+	min_score = 0.3
+	recommended_lags = [lag for lag in sorted_lags if lag_scores[lag] >= min_score]
+	
+	return recommended_lags[:15]  # Limit to top 15 lags
+	
+	def create_lag_features(self, data, target_col, timestamp_col=None, 
+	custom_lags=None, include_rolling_stats=True):
+	"""
+	Create comprehensive lag features including rolling statistics.
+	"""
+	
+	if custom_lags is None:
+	# Analyze autocorrelation to determine lags
+	analysis = self.analyze_autocorrelation_structure
+	        (data[target_col])
+	self.selected_lags = analysis['recommended_lags']
+	else:
+	self.selected_lags = custom_lags
+	
+	feature_df = data.copy()
+	
+	# Create lag features
+	for lag in self.selected_lags:
+	feature_df[f'{target_col}_lag_{lag}'] = feature_df[target_col].shift(lag)
+	
+	# Create rolling statistics if requested
+	if include_rolling_stats:
+	# Short-term rolling features
+	for window in [3, 7, 14]:
+	if window <= max(self.selected_lags):
+	feature_df[f'{target_col}_rolling_mean_{window}'] = (
+	feature_df[target_col].rolling(window=window).mean()
+	)
+	feature_df[f'{target_col}_rolling_std_{window}'] = (
+	feature_df[target_col].rolling(window=window).std()
+	)
+	feature_df[f'{target_col}_rolling_min_{window}'] = (
+	feature_df[target_col].rolling(window=window).min()
+	)
+	feature_df[f'{target_col}_rolling_max_{window}'] = (
+	feature_df[target_col].rolling(window=window).max()
+	)
+	
+	return {
+		'features': feature_df,
+		'selected_lags': self.selected_lags,
+		'feature_importance': self._calculate_feature_importance(feature_df, target_col)
+	}
+	
+	def _calculate_feature_importance(self, data, target_col):
+	"""Calculate importance scores for created lag features."""
+	from scipy.stats import pearsonr
+	
+	lag_features = [col for col in data.columns if 'lag_' in col]
+	importance_scores = {}
+	
+	for feature in lag_features:
+	valid_data = data[[target_col, feature]].dropna()
+	if len(valid_data) > 10:
+	correlation, p_value = pearsonr(
+	valid_data[target_col], 
+	valid_data[feature]
+	)
+	importance_scores[feature] = {
+		'correlation': abs(correlation),
+		'p_value': p_value,
+		'significant': p_value < 0.05
+	}
+	
+	return importance_scores
+	
+\end{lstlisting}
+
+\section{Rolling Window and Expanding Features}
+\subsection{Multi-Scale Rolling Statistics}
+\textbf{Comprehensive Rolling Feature Engineering:}
+
+
+\begin{marginfigure}[.05cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/8.2%20Comprehensive%20Rolling%20Feature%20Engineering.py
+	}
+\end{marginfigure}
+\begin{lstlisting}[style=mypython] def class MultiScaleRollingFeatureEngineer:
+	"""
+	Create rolling window features at multiple time scales with
+	adaptive window sizing based on data characteristics.
+	"""
+	
+	def __init__(self, base_windows=None, include_expanding=True, robust_statistics=True):
+	self.base_windows = base_windows or [3, 7, 14, 30, 90]
+	self.include_expanding = include_expanding
+	self.robust_statistics = robust_statistics
+	
+	def create_rolling_features(self, data, target_cols, timestamp_col=None, 
+	seasonal_period=None):
+	"""
+	Create comprehensive rolling window features with multiple scales.
+	"""
+	feature_df = data.copy()
+	
+	# Adaptive window sizing based on data frequency
+	if timestamp_col and seasonal_period:
+	adaptive_windows = self._get_adaptive_windows(
+	data[timestamp_col], seasonal_period
+	)
+	else:
+	adaptive_windows = self.base_windows
+	
+	for col in target_cols:
+	if col not in data.columns:
+	continue
+	
+	# Standard rolling statistics
+	for window in adaptive_windows:
+	if window >= len(data):
+	continue
+	
+	# Basic statistics
+	feature_df[f'{col}_rolling_mean_{window}'] = (
+	data[col].rolling(window=window, min_periods=1).mean()
+	)
+	feature_df[f'{col}_rolling_std_{window}'] = (
+	data[col].rolling(window=window, min_periods=1).std()
+	)
+	feature_df[f'{col}_rolling_min_{window}'] = (
+	data[col].rolling(window=window, min_periods=1).min()
+	)
+	feature_df[f'{col}_rolling_max_{window}'] = (
+	data[col].rolling(window=window, min_periods=1).max()
+	)
+	
+	# Advanced statistics
+	feature_df[f'{col}_rolling_skew_{window}'] = (
+	data[col].rolling(window=window, min_periods=3).skew()
+	)
+	feature_df[f'{col}_rolling_kurt_{window}'] = (
+	data[col].rolling(window=window, min_periods=4).kurt()
+	)
+	
+	# Percentiles
+	for q in [0.1, 0.25, 0.75, 0.9]:
+	feature_df[f'{col}_rolling_q{int(q*100)}_{window}'] = (
+	data[col].rolling(window=window, min_periods=1).quantile(q)
+	)
+	
+	# Range and IQR
+	feature_df[f'{col}_rolling_range_{window}'] = (
+	feature_df[f'{col}_rolling_max_{window}'] - 
+	feature_df[f'{col}_rolling_min_{window}']
+	)
+	feature_df[f'{col}_rolling_iqr_{window}'] = (
+	feature_df[f'{col}_rolling_q75_{window}'] - 
+	feature_df[f'{col}_rolling_q25_{window}']
+	)
+	
+	# Robust statistics (if enabled)
+	if self.robust_statistics:
+	feature_df[f'{col}_rolling_median_{window}'] = (
+	data[col].rolling(window=window, min_periods=1).median()
+	)
+	
+	# Median Absolute Deviation (MAD)
+	rolling_median = feature_df[f'{col}_rolling_median_{window}']
+	feature_df[f'{col}_rolling_mad_{window}'] = (
+	data[col].rolling(window=window, min_periods=1)
+	.apply(lambda x: np.median(np.abs(x - np.median(x))))
+	)
+	
+	# Momentum features
+	feature_df[f'{col}_rolling_momentum_{window}'] = (
+	data[col] - feature_df[f'{col}_rolling_mean_{window}']
+	)
+	
+	feature_df[f'{col}_rolling_zscore_{window}'] = (
+	feature_df[f'{col}_rolling_momentum_{window}'] / 
+	feature_df[f'{col}_rolling_std_{window}']
+	)
+	
+	# Rate of change
+	feature_df[f'{col}_rolling_roc_{window}'] = (
+	(data[col] - data[col].shift(window)) / data[col].shift(window)
+	)
+	
+	# Expanding window features (if enabled)
+	if self.include_expanding:
+	feature_df = self._add_expanding_features(feature_df, target_cols)
+	
+	return feature_df
+	
+	def _get_adaptive_windows(self, timestamps, seasonal_period):
+	"""Adapt window sizes based on data frequency and seasonality."""
+	# Infer data frequency
+	freq_seconds = pd.infer_freq(timestamps)
+	if freq_seconds:
+	freq_timedelta = pd.Timedelta(freq_seconds).seconds
+	else:
+	# Fallback: estimate from differences
+	time_diffs = timestamps.diff().dropna()
+	freq_timedelta = time_diffs.median().seconds
+	
+	# Calculate windows in terms of observations
+	adaptive_windows = []
+	
+	# Short-term: 1-2 periods
+	if seasonal_period:
+	adaptive_windows.extend([
+	max(1, seasonal_period // 4),
+	max(2, seasonal_period // 2),
+	seasonal_period,
+	seasonal_period * 2
+	])
+	
+	# Standard time-based windows
+	if freq_timedelta <= 3600:  # Hourly or higher frequency
+	adaptive_windows.extend([6, 12, 24, 48, 168])  # Hours to week
+	elif freq_timedelta <= 86400:  # Daily
+	adaptive_windows.extend([3, 7, 14, 30, 90])    # Days to quarter
+	else:  # Weekly or lower frequency
+	adaptive_windows.extend([2, 4, 8, 12, 26])     # Periods
+	
+	# Remove duplicates and sort
+	return sorted(list(set(adaptive_windows)))
+	
+	def _add_expanding_features(self, feature_df, target_cols):
+	"""Add expanding window features (cumulative statistics)."""
+	
+	for col in target_cols:
+	if col not in feature_df.columns:
+	continue
+	
+	# Expanding mean (running average)
+	feature_df[f'{col}_expanding_mean'] = (
+	feature_df[col].expanding(min_periods=1).mean()
+	)
+	
+	# Expanding std (running standard deviation)
+	feature_df[f'{col}_expanding_std'] = (
+	feature_df[col].expanding(min_periods=2).std()
+	)
+	
+	# Expanding min/max (running extremes)
+	feature_df[f'{col}_expanding_min'] = (
+	feature_df[col].expanding(min_periods=1).min()
+	)
+	feature_df[f'{col}_expanding_max'] = (
+	feature_df[col].expanding(min_periods=1).max()
+	)
+	
+	# Expanding count (number of observations seen so far)
+	feature_df[f'{col}_expanding_count'] = (
+	feature_df[col].expanding(min_periods=1).count()
+	)
+	
+	# Expanding sum (cumulative sum)
+	feature_df[f'{col}_expanding_sum'] = (
+	feature_df[col].expanding(min_periods=1).sum()
+	)
+	
+	return feature_df
+\end{lstlisting}
+
+\textbf{Adaptive Rolling Window Selection:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/8.2%20Adaptive%20Rolling%20Window%20Selection.py
+	}
+\end{marginfigure}
+\begin{lstlisting}[style=mypython] def def optimize_rolling_window_size(data, target_col, max_window=50, 
+	method='information_criterion'):
+	"""
+	Automatically determine optimal rolling window sizes using various criteria.
+	"""
+	from sklearn.linear_model import LinearRegression
+	from sklearn.metrics import mean_squared_error
+	
+	results = {}
+	
+	for window in range(3, min(max_window, len(data))):
+	# Create rolling mean feature
+	rolling_mean = data[target_col].rolling(window=window).mean()
+	
+	# Create lagged version for prediction
+	X = rolling_mean.shift(1).dropna()
+	y = data[target_col].loc[X.index]
+	
+	if len(X) < 10:
+	continue
+	
+	if method == 'information_criterion':
+	# Fit simple linear model
+	model = LinearRegression()
+	model.fit(X.values.reshape(-1, 1), y.values)
+	predictions = model.predict(X.values.reshape(-1, 1))
+	
+	# Calculate AIC
+	mse = mean_squared_error(y, predictions)
+	n = len(y)
+	aic = n * np.log(mse) + 2 * 2  # 2 parameters (slope, intercept)
+	
+	results[window] = {
+		'aic': aic,
+		'mse': mse,
+		'observations': n
+	}
+	
+	elif method == 'autocorrelation_decay':
+	# Measure how well the rolling mean preserves autocorrelation
+	from statsmodels.tsa.stattools import acf
+	
+	original_acf = acf(data[target_col].dropna(), nlags=10, missing='drop')
+	rolling_acf = acf(rolling_mean.dropna(), nlags=10, missing='drop')
+	
+	# Calculate correlation between ACF patterns
+	acf_correlation = np.corrcoef(original_acf[1:], rolling_acf[1:])[0, 1]
+	
+	results[window] = {
+		'acf_preservation': acf_correlation if not np.isnan(acf_correlation) else 0,
+		'observations': len(rolling_mean.dropna())
+	}
+	
+	# Select optimal window
+	if method == 'information_criterion':
+	optimal_window = min(results.keys(), key=lambda k: results[k]['aic'])
+	selection_criterion = 'minimum_aic'
+	elif method == 'autocorrelation_decay':
+	optimal_window = max(results.keys(), key=lambda k: results[k]['acf_preservation'])
+	selection_criterion = 'maximum_acf_preservation'
+	
+	return {
+		'optimal_window': optimal_window,
+		'selection_criterion': selection_criterion,
+		'all_results': results,
+		'window_performance': results[optimal_window]
+	}
+\end{lstlisting}
+
+\section{Seasonal Decomposition Features}
+\textbf{Advanced Decomposition Techniques:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/8.3%20Advanced%20Decomposition%20Techniques.py
+	}
+\end{marginfigure}
+\begin{lstlisting}[style=mypython] def class SeasonalDecompositionFeatureEngineer:
+	"""
+	Extract features from time series decomposition using multiple methods.
+	"""
+	
+	def __init__(self, decomposition_methods=None, seasonal_periods=None):
+	self.decomposition_methods = decomposition_methods or ['stl', 'x13', 'mstl']
+	self.seasonal_periods = seasonal_periods or [24, 168, 8760]  # Hour, week, year
+	
+	def create_decomposition_features(self, data, target_col, timestamp_col=None):
+	"""
+	Create comprehensive decomposition-based features using multiple methods.
+	"""
+	feature_df = data.copy()
+	decomposition_results = {}
+	
+	# STL Decomposition
+	if 'stl' in self.decomposition_methods:
+	stl_features, stl_results = self._stl_decomposition_features(
+	data[target_col], self.seasonal_periods[0]
+	)
+	feature_df = pd.concat([feature_df, stl_features], axis=1)
+	decomposition_results['stl'] = stl_results
+	
+	# X-13 ARIMA-SEATS (if available)
+	if 'x13' in self.decomposition_methods:
+	try:
+	x13_features, x13_results = self._x13_decomposition_features(
+	data[target_col], timestamp_col
+	)
+	feature_df = pd.concat([feature_df, x13_features], axis=1)
+	decomposition_results['x13'] = x13_results
+	except Exception as e:
+	print(f"X-13 decomposition failed: {e}")
+	
+	# Multiple Seasonal-Trend decomposition using Loess (MSTL)
+	if 'mstl' in self.decomposition_methods and len(self.seasonal_periods) > 1:
+	mstl_features, mstl_results = self._mstl_decomposition_features(
+	data[target_col], self.seasonal_periods
+	)
+	feature_df = pd.concat([feature_df, mstl_features], axis=1)
+	decomposition_results['mstl'] = mstl_results
+	
+	# Custom decomposition features
+	feature_df = self._add_decomposition_derived_features(
+	feature_df, target_col, decomposition_results
+	)
+	
+	return feature_df, decomposition_results
+	
+	def _stl_decomposition_features(self, series, seasonal_period):
+	"""STL decomposition with feature extraction."""
+	from statsmodels.tsa.seasonal import STL
+	
+	# Perform STL decomposition
+	stl = STL(series.dropna(), seasonal=seasonal_period, robust=True)
+	decomposition = stl.fit()
+	
+	# Create feature DataFrame
+	features = pd.DataFrame(index=series.index)
+	
+	# Basic components
+	features['stl_trend'] = decomposition.trend.reindex(series.index)
+	features['stl_seasonal'] = decomposition.seasonal.reindex(series.index)
+	features['stl_resid'] = decomposition.resid.reindex(series.index)
+	
+	# Derived features
+	features['stl_detrended'] = series - features['stl_trend']
+	features['stl_deseasonalized'] = series - features['stl_seasonal']
+	features['stl_strength_of_trend'] = self._calculate_strength_of_trend(
+	features['stl_trend'], series
+	)
+	features['stl_strength_of_seasonality'] = self._calculate_strength_of_seasonality(
+	features['stl_seasonal'], series
+	)
+	
+	# Seasonal pattern characteristics
+	seasonal_component = features['stl_seasonal'].dropna()
+	if len(seasonal_component) >= seasonal_period:
+	# Seasonal amplitude
+	features['stl_seasonal_amplitude'] = (
+	seasonal_component.rolling(window=seasonal_period).max() - 
+	seasonal_component.rolling(window=seasonal_period).min()
+	)
+	
+	# Seasonal stability (rolling correlation with average seasonal pattern)
+	avg_seasonal_pattern = (
+	seasonal_component.groupby(seasonal_component.index % seasonal_period).mean()
+	)
+	features['stl_seasonal_stability'] = (
+	seasonal_component.rolling(window=seasonal_period)
+	.apply(lambda x: np.corrcoef(x, avg_seasonal_pattern)[0,1] 
+	if len(x) == seasonal_period else np.nan)
+	)
+	
+	return features, decomposition
+	
+	def _mstl_decomposition_features(self, series, seasonal_periods):
+	"""Multiple Seasonal-Trend decomposition using Loess (MSTL)."""
+	try:
+	from statsmodels.tsa.seasonal import MSTL
+	
+	# Perform MSTL decomposition
+	mstl = MSTL(series.dropna(), periods=seasonal_periods, robust=True)
+	decomposition = mstl.fit()
+	
+	features = pd.DataFrame(index=series.index)
+	
+	# Trend component
+	features['mstl_trend'] = decomposition.trend.reindex(series.index)
+	
+	# Multiple seasonal components
+	for i, period in enumerate(seasonal_periods):
+	seasonal_col = f'seasonal_{period}'
+	if hasattr(decomposition, seasonal_col):
+	features[f'mstl_seasonal_{period}'] = (
+	getattr(decomposition, seasonal_col).reindex(series.index)
+	)
+	
+	# Seasonal strength for each component
+	features[f'mstl_seasonal_strength_{period}'] = (
+	self._calculate_strength_of_seasonality(
+	features[f'mstl_seasonal_{period}'], series
+	)
+	)
+	
+	# Residual
+	features['mstl_resid'] = decomposition.resid.reindex(series.index)
+	
+	# Combined seasonal effect
+	seasonal_cols = [col for col in features.columns if 'mstl_seasonal_' in col]
+	if seasonal_cols:
+	features['mstl_total_seasonal'] = features[seasonal_cols].sum(axis=1)
+	
+	return features, decomposition
+	
+	except ImportError:
+	print("MSTL not available. Please update statsmodels.")
+	return pd.DataFrame(index=series.index), None
+	
+	def _calculate_strength_of_trend(self, trend_component, original_series):
+	"""Calculate strength of trend component."""
+	detrended = original_series - trend_component
+	if detrended.var() == 0:
+	return 1.0
+	return max(0, 1 - (detrended.var() / original_series.var()))
+	
+	def _calculate_strength_of_seasonality(self, seasonal_component, original_series):
+	"""Calculate strength of seasonal component."""
+	deseasoned = original_series - seasonal_component
+	if deseasoned.var() == 0:
+	return 1.0
+	return max(0, 1 - (deseasoned.var() / original_series.var()))
+	
+	def _add_decomposition_derived_features(self, feature_df, target_col, decomposition_results):
+	"""Add derived features from decomposition results."""
+	
+	# Trend direction and acceleration
+	if 'stl_trend' in feature_df.columns:
+	feature_df['stl_trend_direction'] = np.sign(
+	feature_df['stl_trend'].diff()
+	)
+	feature_df['stl_trend_acceleration'] = (
+	feature_df['stl_trend'].diff().diff()
+	)
+	
+	# Trend turning points
+	trend_direction_changes = (
+	feature_df['stl_trend_direction'].diff() != 0
+	)
+	feature_df['stl_trend_turning_point'] = trend_direction_changes.astype(int)
+	
+	# Residual analysis
+	if 'stl_resid' in feature_df.columns:
+	# Residual volatility
+	feature_df['stl_resid_volatility'] = (
+	feature_df['stl_resid'].rolling(window=30).std()
+	)
+	
+	# Residual outliers
+	resid_mean = feature_df['stl_resid'].mean()
+	resid_std = feature_df['stl_resid'].std()
+	feature_df['stl_resid_outlier'] = (
+	np.abs(feature_df['stl_resid'] - resid_mean) > 2 * resid_std
+	).astype(int)
+	
+	# Ratio features
+	for comp in ['trend', 'seasonal', 'resid']:
+	if f'stl_{comp}' in feature_df.columns:
+	feature_df[f'stl_{comp}_ratio'] = (
+	feature_df[f'stl_{comp}'] / feature_df[target_col]
+	)
+	
+	return feature_df
+\end{lstlisting}
+
+
+\section{Frequency Domain Features}
+\textbf{Spectral Analysis Features:}
+
+
+\begin{lstlisting}[style=mypython] def class FrequencyDomainFeatureEngineer:
+	"""
+	Extract frequency domain features using spectral analysis techniques.
+	"""
+	
+	def __init__(self, sampling_rate=1.0, nperseg=None, noverlap=None):
+	self.sampling_rate = sampling_rate
+	self.nperseg = nperseg
+	self.noverlap = noverlap
+	
+	def create_frequency_features(self, data, target_col, window_type='hann'):
+	"""
+	Create comprehensive frequency domain features.
+	"""
+	from scipy import signal
+	from scipy.fft import fft, fftfreq
+	
+	series = data[target_col].dropna()
+	features = pd.DataFrame(index=data.index)
+	
+	# Basic FFT Features
+	fft_features = self._extract_fft_features(series)
+	features = pd.concat([features, fft_features], axis=1)
+	
+	# Power Spectral Density Features
+	psd_features = self._extract_psd_features(series, window_type)
+	features = pd.concat([features, psd_features], axis=1)
+	
+	# Spectral Statistics
+	spectral_stats = self._extract_spectral_statistics(series)
+	features = pd.concat([features, spectral_stats], axis=1)
+	
+	# Wavelet Features
+	wavelet_features = self._extract_wavelet_features(series)
+	features = pd.concat([features, wavelet_features], axis=1)
+	
+	return features
+	
+	def _extract_fft_features(self, series):
+	"""Extract features from Fast Fourier Transform."""
+	
+	# Compute FFT
+	fft_values = fft(series.values)
+	fft_freqs = fftfreq(len(series), d=1/self.sampling_rate)
+	
+	# Keep only positive frequencies
+	pos_mask = fft_freqs > 0
+	fft_magnitudes = np.abs(fft_values[pos_mask])
+	fft_phases = np.angle(fft_values[pos_mask])
+	freqs = fft_freqs[pos_mask]
+	
+	features = pd.DataFrame(index=series.index)
+	
+	# Dominant frequency
+	dominant_freq_idx = np.argmax(fft_magnitudes)
+	features['fft_dominant_frequency'] = freqs[dominant_freq_idx]
+	features['fft_dominant_magnitude'] = fft_magnitudes[dominant_freq_idx]
+	
+	# Spectral centroid (center of mass of spectrum)
+	spectral_centroid = np.sum(freqs * fft_magnitudes) / np.sum(fft_magnitudes)
+	features['fft_spectral_centroid'] = spectral_centroid
+	
+	# Spectral spread (weighted standard deviation around centroid)
+	spectral_spread = np.sqrt(
+	np.sum(((freqs - spectral_centroid) ** 2) * fft_magnitudes) / 
+	np.sum(fft_magnitudes)
+	)
+	features['fft_spectral_spread'] = spectral_spread
+	
+	# Spectral rolloff (frequency below which 85% of energy is contained)
+	cumulative_energy = np.cumsum(fft_magnitudes ** 2)
+	total_energy = cumulative_energy[-1]
+	rolloff_idx = np.where(cumulative_energy >= 0.85 * total_energy)[0][0]
+	features['fft_spectral_rolloff'] = freqs[rolloff_idx]
+	
+	# Spectral flatness (geometric mean / arithmetic mean)
+	geometric_mean = np.exp(np.mean(np.log(fft_magnitudes + 1e-10)))
+	arithmetic_mean = np.mean(fft_magnitudes)
+	features['fft_spectral_flatness'] = geometric_mean / arithmetic_mean
+	
+	# Zero crossing rate (in frequency domain - phase changes)
+	phase_diff = np.diff(fft_phases)
+	zero_crossings = np.sum(np.diff(np.sign(phase_diff)) != 0)
+	features['fft_zero_crossing_rate'] = zero_crossings / len(phase_diff)
+	
+	# Peak count (number of local maxima in spectrum)
+	from scipy.signal import find_peaks
+	peaks, _ = find_peaks(fft_magnitudes, height=np.mean(fft_magnitudes))
+	features['fft_peak_count'] = len(peaks)
+	
+	# Broadcast scalar features to match series length
+	for col in features.columns:
+	features[col] = features[col].fillna(features[col].iloc[0])
+	
+	return features
+	
+	def _extract_psd_features(self, series, window_type='hann'):
+	"""Extract features from Power Spectral Density."""
+	from scipy import signal
+	
+	# Compute PSD using Welch's method
+	nperseg = self.nperseg or min(256, len(series) // 4)
+	noverlap = self.noverlap or nperseg // 2
+	
+	freqs, psd = signal.welch(
+	series.values, 
+	fs=self.sampling_rate,
+	window=window_type,
+	nperseg=nperseg,
+	noverlap=noverlap
+	)
+	
+	features = pd.DataFrame(index=series.index)
+	
+	# Total power
+	total_power = np.trapz(psd, freqs)
+	features['psd_total_power'] = total_power
+	
+	# Power in frequency bands
+	# Low frequency (0-25% of Nyquist)
+	low_freq_mask = freqs <= (freqs[-1] * 0.25)
+	low_freq_power = np.trapz(psd[low_freq_mask], freqs[low_freq_mask])
+	features['psd_low_freq_power'] = low_freq_power / total_power
+	
+	# Medium frequency (25-75% of Nyquist)
+	med_freq_mask = (freqs > (freqs[-1] * 0.25)) & (freqs <= (freqs[-1] * 0.75))
+	med_freq_power = np.trapz(psd[med_freq_mask], freqs[med_freq_mask])
+	features['psd_med_freq_power'] = med_freq_power / total_power
+	
+	# High frequency (75-100% of Nyquist)
+	high_freq_mask = freqs > (freqs[-1] * 0.75)
+	high_freq_power = np.trapz(psd[high_freq_mask], freqs[high_freq_mask])
+	features['psd_high_freq_power'] = high_freq_power / total_power
+	
+	# Peak frequency
+	peak_freq_idx = np.argmax(psd)
+	features['psd_peak_frequency'] = freqs[peak_freq_idx]
+	features['psd_peak_power'] = psd[peak_freq_idx]
+	
+	# Spectral entropy
+	psd_normalized = psd / np.sum(psd)
+	spectral_entropy = -np.sum(psd_normalized * np.log2(psd_normalized + 1e-10))
+	features['psd_spectral_entropy'] = spectral_entropy
+	
+	# Broadcast scalar features
+	for col in features.columns:
+	features[col] = features[col].fillna(features[col].iloc[0])
+	
+	return features
+	
+	def _extract_spectral_statistics(self, series):
+	"""Extract statistical measures from frequency domain."""
+	from scipy.fft import fft
+	
+	fft_values = fft(series.values)
+	magnitudes = np.abs(fft_values)
+	
+	features = pd.DataFrame(index=series.index)
+	
+	# Spectral statistics
+	features['spectral_mean'] = np.mean(magnitudes)
+	features['spectral_std'] = np.std(magnitudes)
+	features['spectral_skewness'] = self._calculate_skewness(magnitudes)
+	features['spectral_kurtosis'] = self._calculate_kurtosis(magnitudes)
+	
+	# Spectral energy
+	features['spectral_energy'] = np.sum(magnitudes ** 2)
+	
+	# Spectral flux (rate of change in frequency domain)
+	if len(series) > 1:
+	prev_magnitudes = np.abs(fft(np.roll(series.values, 1)))
+	spectral_flux = np.sum((magnitudes - prev_magnitudes) ** 2)
+	features['spectral_flux'] = spectral_flux
+	
+	# Broadcast scalar features
+	for col in features.columns:
+	features[col] = features[col].fillna(features[col].iloc[0])
+	
+	return features
+	
+	def _extract_wavelet_features(self, series):
+	"""Extract features using wavelet transform."""
+	try:
+	import pywt
+	
+	# Perform discrete wavelet transform
+	coeffs = pywt.wavedec(series.values, 'db4', level=4)
+	
+	features = pd.DataFrame(index=series.index)
+	
+	# Energy in each frequency band
+	for i, coeff in enumerate(coeffs):
+	energy = np.sum(coeff ** 2)
+	features[f'wavelet_energy_level_{i}'] = energy
+	
+	# Statistical measures of wavelet coefficients
+	features[f'wavelet_mean_level_{i}'] = np.mean(coeff)
+	features[f'wavelet_std_level_{i}'] = np.std(coeff)
+	features[f'wavelet_max_level_{i}'] = np.max(np.abs(coeff))
+	
+	# Total wavelet energy
+	total_energy = sum(np.sum(c ** 2) for c in coeffs)
+	features['wavelet_total_energy'] = total_energy
+	
+	# Relative energy in each band
+	for i in range(len(coeffs)):
+	features[f'wavelet_relative_energy_level_{i}'] = (
+	features[f'wavelet_energy_level_{i}'] / total_energy
+	)
+	
+	# Broadcast scalar features
+	for col in features.columns:
+	features[col] = features[col].fillna(features[col].iloc[0])
+	
+	return features
+	
+	except ImportError:
+	print("PyWavelets not installed. Skipping wavelet features.")
+	return pd.DataFrame(index=series.index)
+	
+	def _calculate_skewness(self, data):
+	"""Calculate skewness."""
+	from scipy.stats import skew
+	return skew(data)
+	
+	def _calculate_kurtosis(self, data):
+	"""Calculate kurtosis."""
+	from scipy.stats import kurtosis
+	return kurtosis(data)
+\end{lstlisting}
+\begin{marginfigure}[-3.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/8.4%20Spectral%20Analysis%20Features.py
+	}
+\end{marginfigure}
+
+\section{Change Point Detection Features}
+\textbf{Structural Change Detection:}
+
+
+\begin{marginfigure}[-.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/8.5%20Structural%20Change%20Detection.py
+	}
+\end{marginfigure}
+\begin{lstlisting}[style=mypython] def class ChangePointFeatureEngineer:
+	"""
+	Extract features based on structural changes and regime shifts in time series.
+	"""
+	
+	def __init__(self, min_segment_length=10, max_change_points=10):
+	self.min_segment_length = min_segment_length
+	self.max_change_points = max_change_points
+	
+	def create_change_point_features(self, data, target_col, methods=None):
+	"""
+	Create features based on detected change points using multiple methods.
+	"""
+	if methods is None:
+	methods = ['cusum', 'pelt', 'binary_segmentation', 'variance_change']
+	
+	features = pd.DataFrame(index=data.index)
+	change_point_results = {}
+	
+	series = data[target_col].dropna()
+	
+	# CUSUM-based change point detection
+	if 'cusum' in methods:
+	cusum_features, cusum_cps = self._cusum_change_detection(series)
+	features = pd.concat([features, cusum_features], axis=1)
+	change_point_results['cusum'] = cusum_cps
+	
+	# PELT (Pruned Exact Linear Time)
+	if 'pelt' in methods:
+	pelt_features, pelt_cps = self._pelt_change_detection(series)
+	features = pd.concat([features, pelt_features], axis=1)
+	change_point_results['pelt'] = pelt_cps
+	
+	# Binary Segmentation
+	if 'binary_segmentation' in methods:
+	binseg_features, binseg_cps = self._binary_segmentation(series)
+	features = pd.concat([features, binseg_features], axis=1)
+	change_point_results['binary_segmentation'] = binseg_cps
+	
+	# Variance change detection
+	if 'variance_change' in methods:
+	var_features, var_cps = self._variance_change_detection(series)
+	features = pd.concat([features, var_features], axis=1)
+	change_point_results['variance'] = var_cps
+	
+	# Aggregate change point features
+	features = self._create_aggregate_change_features(
+	features, change_point_results, series
+	)
+	
+	return features, change_point_results
+	
+	def _cusum_change_detection(self, series):
+	"""CUSUM-based change point detection."""
+	
+	# Calculate CUSUM statistics
+	mean_val = series.mean()
+	cusum_pos = np.zeros(len(series))
+	cusum_neg = np.zeros(len(series))
+	
+	h = 2 * series.std()  # Decision threshold
+	
+	for i in range(1, len(series)):
+	cusum_pos[i] = max(0, cusum_pos[i-1] + (series.iloc[i] - mean_val) - h/2)
+	cusum_neg[i] = min(0, cusum_neg[i-1] + (series.iloc[i] - mean_val) + h/2)
+	
+	# Detect change points
+	change_points = []
+	for i in range(1, len(series)):
+	if cusum_pos[i] > h or cusum_neg[i] < -h:
+	change_points.append(i)
+	# Reset CUSUM after detection
+	cusum_pos[i:] = 0
+	cusum_neg[i:] = 0
+	
+	# Create features
+	features = pd.DataFrame(index=series.index)
+	features['cusum_positive'] = cusum_pos
+	features['cusum_negative'] = cusum_neg
+	features['cusum_signal'] = cusum_pos + cusum_neg
+	
+	# Change point indicators
+	change_indicator = np.zeros(len(series))
+	for cp in change_points:
+	if cp < len(change_indicator):
+	change_indicator[cp] = 1
+	features['cusum_change_point'] = change_indicator
+	
+	# Distance to nearest change point
+	features['cusum_distance_to_change'] = self._calculate_distance_to_changes(
+	change_points, len(series)
+	)
+	
+	return features, change_points
+	
+	def _pelt_change_detection(self, series):
+	"""PELT (Pruned Exact Linear Time) change detection."""
+	try:
+	import ruptures as rpt
+	
+	# Apply PELT algorithm
+	model = "rbf"  # Radial basis function kernel
+	algo = rpt.Pelt(model=model, min_size=self.min_segment_length)
+	algo.fit(series.values.reshape(-1, 1))
+	change_points = algo.predict(pen=10)
+	
+	# Remove the last point (end of series)
+	if change_points and change_points[-1] == len(series):
+	change_points = change_points[:-1]
+	
+	features = pd.DataFrame(index=series.index)
+	
+	# Change point indicators
+	change_indicator = np.zeros(len(series))
+	for cp in change_points:
+	if cp < len(change_indicator):
+	change_indicator[cp] = 1
+	features['pelt_change_point'] = change_indicator
+	
+	# Segment means
+	segment_means = self._calculate_segment_means(series.values, change_points)
+	features['pelt_segment_mean'] = segment_means
+	
+	# Distance to change points
+	features['pelt_distance_to_change'] = self._calculate_distance_to_changes(
+	change_points, len(series)
+	)
+	
+	return features, change_points
+	
+	except ImportError:
+	print("ruptures package not available. Skipping PELT detection.")
+	return pd.DataFrame(index=series.index), []
+	
+	def _binary_segmentation(self, series):
+	"""Binary segmentation change point detection."""
+	
+	def find_best_split(data, start, end):
+	"""Find the best split point in a segment."""
+	if end - start < 2 * self.min_segment_length:
+	return None
+	
+	best_split = None
+	best_score = -np.inf
+	
+	for split in range(start + self.min_segment_length, 
+	end - self.min_segment_length + 1):
+	
+	left_data = data[start:split]
+	right_data = data[split:end]
+	
+	# Calculate log-likelihood score
+	left_ll = self._calculate_log_likelihood(left_data)
+	right_ll = self._calculate_log_likelihood(right_data)
+	combined_ll = self._calculate_log_likelihood(data[start:end])
+	
+	score = left_ll + right_ll - combined_ll
+	
+	if score > best_score:
+	best_score = score
+	best_split = split
+	
+	return best_split if best_score > 0 else None
+	
+	# Recursive binary segmentation
+	segments_to_process = [(0, len(series))]
+	change_points = []
+	
+	while segments_to_process and len(change_points) < self.max_change_points:
+	start, end = segments_to_process.pop(0)
+	split = find_best_split(series.values, start, end)
+	
+	if split is not None:
+	change_points.append(split)
+	segments_to_process.append((start, split))
+	segments_to_process.append((split, end))
+	
+	change_points.sort()
+	
+	# Create features
+	features = pd.DataFrame(index=series.index)
+	
+	change_indicator = np.zeros(len(series))
+	for cp in change_points:
+	if cp < len(change_indicator):
+	change_indicator[cp] = 1
+	features['binseg_change_point'] = change_indicator
+	
+	# Segment statistics
+	segment_means = self._calculate_segment_means(series.values, change_points)
+	features['binseg_segment_mean'] = segment_means
+	
+	return features, change_points
+	
+	def _variance_change_detection(self, series):
+	"""Detect changes in variance using rolling statistics."""
+	
+	window_size = max(self.min_segment_length, len(series) // 20)
+	rolling_var = series.rolling(window=window_size).var()
+	
+	# Detect significant changes in variance
+	var_changes = []
+	threshold = 2 * rolling_var.std()
+	
+	for i in range(window_size, len(rolling_var) - window_size):
+	current_var = rolling_var.iloc[i]
+	
+	# Compare with previous and next windows
+	prev_var = rolling_var.iloc[i - window_size//2]
+	next_var = rolling_var.iloc[i + window_size//2]
+	
+	if (abs(current_var - prev_var) > threshold or 
+	abs(current_var - next_var) > threshold):
+	var_changes.append(i)
+	
+	features = pd.DataFrame(index=series.index)
+	features['variance_rolling'] = rolling_var
+	
+	# Change point indicators
+	change_indicator = np.zeros(len(series))
+	for cp in var_changes:
+	if cp < len(change_indicator):
+	change_indicator[cp] = 1
+	features['variance_change_point'] = change_indicator
+	
+	# Variance ratio (current vs. historical)
+	features['variance_ratio'] = (
+	rolling_var / rolling_var.expanding().mean()
+	)
+	
+	return features, var_changes
+	
+	def _calculate_log_likelihood(self, data):
+	"""Calculate log-likelihood assuming normal distribution."""
+	if len(data) < 2:
+	return -np.inf
+	
+	mean = np.mean(data)
+	var = np.var(data, ddof=1)
+	
+	if var <= 0:
+	return -np.inf
+	
+	ll = -0.5 * len(data) * (np.log(2 * np.pi * var) + 1)
+	return ll
+	
+	def _calculate_segment_means(self, data, change_points):
+	"""Calculate mean for each segment defined by change points."""
+	segment_means = np.zeros(len(data))
+	
+	# Add start and end points
+	segments = [0] + sorted(change_points) + [len(data)]
+	
+	for i in range(len(segments) - 1):
+	start = segments[i]
+	end = segments[i + 1]
+	segment_mean = np.mean(data[start:end])
+	segment_means[start:end] = segment_mean
+	
+	return segment_means
+	
+	def _calculate_distance_to_changes(self, change_points, series_length):
+	"""Calculate distance to nearest change point for each observation."""
+	distances = np.zeros(series_length)
+	
+	if not change_points:
+	return distances
+	
+	for i in range(series_length):
+	min_distance = min(abs(i - cp) for cp in change_points)
+	distances[i] = min_distance
+	
+	return distances
+	
+	def _create_aggregate_change_features(self, features, change_results, series):
+	"""Create aggregate features from multiple change point methods."""
+	
+	# Count total detected change points
+	total_changes = 0
+	for method_cps in change_results.values():
+	total_changes += len(method_cps)
+	
+	features['total_change_points'] = total_changes
+	
+	# Consensus change points (detected by multiple methods)
+	all_change_points = []
+	for method_cps in change_results.values():
+	all_change_points.extend(method_cps)
+	
+	if all_change_points:
+	# Find change points that are close to each other across methods
+	consensus_threshold = max(5, len(series) // 100)
+	consensus_changes = []
+	
+	for cp in set(all_change_points):
+	nearby_count = sum(1 for other_cp in all_change_points 
+	if abs(cp - other_cp) <= consensus_threshold)
+	if nearby_count >= 2:  # At least 2 methods agree
+	consensus_changes.append(cp)
+	
+	# Consensus change indicators
+	consensus_indicator = np.zeros(len(series))
+	for cp in consensus_changes:
+	if cp < len(consensus_indicator):
+	consensus_indicator[cp] = 1
+	features['consensus_change_point'] = consensus_indicator
+	
+	# Stability measure (inverse of change frequency)
+	features['stability_measure'] = 1 / (1 + len(consensus_changes) / len(series))
+	
+	return features
+\end{lstlisting}
+\par This comprehensive feature engineering framework provides:
+
+\begin{enumerate}
+	\item \textbf{Temporal Features:} Calendar-based and cyclical encodings that capture time-dependent patterns
+
+\item \textbf{Lag Features:} Intelligent selection based on autocorrelation analysis
+
+\item \textbf{Rolling Statistics:} Multi-scale window features with adaptive sizing
+
+\item \textbf{Decomposition Features:} Advanced seasonal-trend separation using multiple methods
+
+\item \textbf{Frequency Features:} Spectral analysis and wavelet-based feature extraction
+
+\item \textbf{Change Point Features:} Structural break detection using multiple algorithms
+
+\end{enumerate}
+\par The modular design allows selective application based on data characteristics and modeling objectives, providing a comprehensive toolkit for time series feature engineering that captures temporal dependencies, seasonal patterns, and structural changes essential for accurate forecasting and analysis.

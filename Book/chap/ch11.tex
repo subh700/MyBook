@@ -1,0 +1,1274 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{ Data Quality Metrics and Assessment}
+\par Ensuring time series data quality is fundamental to successful analysis and modeling. This chapter presents comprehensive frameworks for measuring, monitoring, and maintaining data quality throughout the time series analysis lifecycle, with emphasis on automated assessment and domain-specific considerations.
+
+\section{Time Series Data Quality Framework}
+Core Quality Dimensions
+\subsection{Temporal Data Quality Model:}
+
+\textbf{The traditional data quality dimensions require specialized adaptation for time series data:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/11.1%20The%20traditional%20data%20quality%20dimensions%20require%20specialized%20adaptation%20for%20time%20series%20data.py	
+	}
+\end{marginfigure}
+
+
+
+
+\begin{lstlisting}[style=mypython]
+class TimeSeriesDataQualityFramework:
+"""
+Comprehensive data quality assessment framework for time series data.
+"""
+
+def __init__(self, domain='general', quality_weights=None):
+self.domain = domain
+self.quality_weights = quality_weights or self._default_weights()
+self.quality_dimensions = self._initialize_dimensions()
+
+def _default_weights(self):
+"""Default weights for quality dimensions by domain."""
+return {
+	'general': {
+		'completeness': 0.15,
+		'timeliness': 0.20,
+		'consistency': 0.15,
+		'accuracy': 0.15,
+		'validity': 0.10,
+		'uniqueness': 0.10,
+		'temporal_coherence': 0.15
+	},
+	'financial': {
+		'completeness': 0.10,
+		'timeliness': 0.25,  # Critical for trading
+		'consistency': 0.15,
+		'accuracy': 0.20,    # Critical for monetary values
+		'validity': 0.10,
+		'uniqueness': 0.05,
+		'temporal_coherence': 0.15
+	},
+	'iot': {
+		'completeness': 0.20,  # Sensor data often incomplete
+		'timeliness': 0.15,
+		'consistency': 0.20,   # Multiple sensors must agree
+		'accuracy': 0.10,
+		'validity': 0.15,      # Sensor range validation
+		'uniqueness': 0.05,
+		'temporal_coherence': 0.15
+	}
+}
+
+def _initialize_dimensions(self):
+"""Initialize quality dimension calculators."""
+return {
+	'completeness': CompletenessAssessor(),
+	'timeliness': TimelinessAssessor(),
+	'consistency': ConsistencyAssessor(),
+	'accuracy': AccuracyAssessor(),
+	'validity': ValidityAssessor(),
+	'uniqueness': UniquenessAssessor(),
+	'temporal_coherence': TemporalCoherenceAssessor()
+}
+
+def assess_quality(self, data, timestamp_col='timestamp', value_cols=None, 
+reference_data=None, schema=None):
+"""
+Comprehensive data quality assessment.
+
+Args:
+data: Time series data
+timestamp_col: Timestamp column name
+value_cols: Value columns to assess
+reference_data: Reference data for accuracy assessment
+schema: Expected data schema for validity assessment
+"""
+
+if value_cols is None:
+value_cols = [col for col in data.columns if col != timestamp_col]
+
+quality_scores = {}
+detailed_results = {}
+
+# Assess each quality dimension
+for dimension, assessor in self.quality_dimensions.items():
+try:
+if dimension == 'accuracy' and reference_data is not None:
+score, details = assessor.assess(
+data, timestamp_col, value_cols, reference_data=reference_data
+)
+elif dimension == 'validity' and schema is not None:
+score, details = assessor.assess(
+data, timestamp_col, value_cols, schema=schema
+)
+else:
+score, details = assessor.assess(data, timestamp_col, value_cols)
+
+quality_scores[dimension] = score
+detailed_results[dimension] = details
+
+except Exception as e:
+print(f"Warning: Failed to assess {dimension}: {str(e)}")
+quality_scores[dimension] = 0.0
+detailed_results[dimension] = {'error': str(e)}
+
+# Calculate weighted overall quality score
+weights = self.quality_weights.get(self.domain, self.quality_weights['general'])
+overall_score = sum(
+quality_scores.get(dim, 0) * weight 
+for dim, weight in weights.items()
+if dim in quality_scores
+)
+
+return {
+	'overall_score': overall_score,
+	'dimension_scores': quality_scores,
+	'detailed_results': detailed_results,
+	'assessment_timestamp': pd.Timestamp.now(),
+	'domain': self.domain
+}
+	
+\end{lstlisting}
+
+\subsection{Dimension-Specific Assessors}
+\textbf{Completeness Assessment:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/11.1%20Completeness%20Assessment.py
+	}
+\end{marginfigure}
+
+
+
+
+
+\begin{lstlisting}[style=mypython]
+class CompletenessAssessor:
+"""Assess completeness of time series data."""
+
+def assess(self, data, timestamp_col, value_cols):
+"""
+Assess completeness across multiple aspects.
+"""
+results = {
+	'temporal_completeness': self._assess_temporal_completeness(data, timestamp_col),
+	'value_completeness': self._assess_value_completeness(data, value_cols),
+	'contextual_completeness': self._assess_contextual_completeness(data, timestamp_col)
+}
+
+# Weighted average of completeness aspects
+overall_score = (
+results['temporal_completeness']['score'] * 0.4 +
+results['value_completeness']['score'] * 0.4 +
+results['contextual_completeness']['score'] * 0.2
+)
+
+return overall_score, results
+
+def _assess_temporal_completeness(self, data, timestamp_col):
+"""Assess temporal completeness - missing timestamps."""
+
+timestamps = pd.to_datetime(data[timestamp_col])
+timestamps = timestamps.sort_values()
+
+# Infer expected frequency
+freq = pd.infer_freq(timestamps)
+
+if freq is None:
+# Try to infer from most common difference
+diffs = timestamps.diff().dropna()
+mode_diff = diffs.mode()
+if len(mode_diff) > 0:
+freq = mode_diff.iloc[0]
+else:
+return {'score': 0.5, 'reason': 'Cannot infer frequency'}
+
+# Generate expected timestamp range
+expected_range = pd.date_range(
+start=timestamps.min(),
+end=timestamps.max(),
+freq=freq
+)
+
+# Calculate missing timestamps
+missing_timestamps = expected_range.difference(timestamps)
+completeness_ratio = 1 - (len(missing_timestamps) / len(expected_range))
+
+return {
+	'score': max(0, completeness_ratio),
+	'expected_count': len(expected_range),
+	'actual_count': len(timestamps),
+	'missing_count': len(missing_timestamps),
+	'inferred_frequency': str(freq),
+	'missing_timestamps': missing_timestamps.tolist()[:10]  # Sample
+}
+
+def _assess_value_completeness(self, data, value_cols):
+"""Assess value completeness - missing values in data columns."""
+
+completeness_by_column = {}
+total_cells = 0
+missing_cells = 0
+
+for col in value_cols:
+column_total = len(data)
+column_missing = data[col].isnull().sum()
+column_completeness = 1 - (column_missing / column_total) if column_total > 0 else 0
+
+completeness_by_column[col] = {
+	'completeness_rate': column_completeness,
+	'missing_count': column_missing,
+	'total_count': column_total
+}
+
+total_cells += column_total
+missing_cells += column_missing
+
+overall_completeness = 1 - (missing_cells / total_cells) if total_cells > 0 else 0
+
+return {
+	'score': overall_completeness,
+	'by_column': completeness_by_column,
+	'total_missing_rate': missing_cells / total_cells if total_cells > 0 else 0
+}
+
+def _assess_contextual_completeness(self, data, timestamp_col):
+"""Assess contextual completeness - business day/hour coverage."""
+
+timestamps = pd.to_datetime(data[timestamp_col])
+
+# Business hours coverage (9 AM - 5 PM weekdays)
+business_hours = timestamps[(timestamps.dt.hour >= 9) & 
+(timestamps.dt.hour <= 17) &
+(timestamps.dt.weekday < 5)]
+
+business_hour_coverage = len(business_hours) / len(timestamps) if len(timestamps) > 0 else 0
+
+# Weekend coverage
+weekend_hours = timestamps[timestamps.dt.weekday >= 5]
+weekend_coverage = len(weekend_hours) / len(timestamps) if len(timestamps) > 0 else 0
+
+# Holiday coverage (approximate)
+holidays = self._approximate_holidays(timestamps)
+holiday_coverage = len(holidays) / len(timestamps) if len(timestamps) > 0 else 0
+
+# Contextual score based on expected coverage patterns
+# This is domain-specific and may need adjustment
+contextual_score = (business_hour_coverage * 0.6 + 
+weekend_coverage * 0.2 + 
+holiday_coverage * 0.2)
+
+return {
+	'score': min(1.0, contextual_score),  # Cap at 1.0
+	'business_hour_coverage': business_hour_coverage,
+	'weekend_coverage': weekend_coverage,
+	'holiday_coverage': holiday_coverage
+}
+
+def _approximate_holidays(self, timestamps):
+"""Approximate holiday detection (simplified)."""
+# This is a simplified approach - real implementation would use
+# proper holiday libraries like 'holidays' package
+
+# Common holidays (approximate dates)
+years = timestamps.dt.year.unique()
+approximate_holidays = []
+
+for year in years:
+holidays_for_year = [
+pd.Timestamp(f'{year}-01-01'),  # New Year
+pd.Timestamp(f'{year}-07-04'),  # Independence Day (US)
+pd.Timestamp(f'{year}-12-25'),  # Christmas
+]
+approximate_holidays.extend(holidays_for_year)
+
+# Find timestamps that fall on these holidays
+holiday_timestamps = [ts for ts in timestamps 
+if any(ts.date() == h.date() for h in approximate_holidays)]
+
+return holiday_timestamps
+\end{lstlisting}
+\textbf{Timeliness Assessment:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/11.1%20Timeliness%20Assessment.py
+	}
+\end{marginfigure}
+
+
+
+\begin{lstlisting}[style=mypython]
+class TimelinessAssessor:
+"""Assess timeliness of time series data."""
+
+def assess(self, data, timestamp_col, value_cols):
+"""Assess data timeliness across multiple metrics."""
+
+results = {
+	'arrival_regularity': self._assess_arrival_regularity(data, timestamp_col),
+	'processing_delay': self._assess_processing_delay(data, timestamp_col),
+	'data_freshness': self._assess_data_freshness(data, timestamp_col),
+	'temporal_drift': self._assess_temporal_drift(data, timestamp_col)
+}
+
+# Weighted average of timeliness aspects
+overall_score = (
+results['arrival_regularity']['score'] * 0.3 +
+results['processing_delay']['score'] * 0.3 +
+results['data_freshness']['score'] * 0.2 +
+results['temporal_drift']['score'] * 0.2
+)
+
+return overall_score, results
+
+def _assess_arrival_regularity(self, data, timestamp_col):
+"""Assess regularity of data arrival intervals."""
+
+timestamps = pd.to_datetime(data[timestamp_col]).sort_values()
+
+if len(timestamps) < 2:
+return {'score': 0.0, 'reason': 'Insufficient data'}
+
+# Calculate inter-arrival times
+inter_arrival_times = timestamps.diff().dropna()
+
+# Convert to seconds for analysis
+inter_arrival_seconds = inter_arrival_times.dt.total_seconds()
+
+# Calculate regularity metrics
+mean_interval = inter_arrival_seconds.mean()
+std_interval = inter_arrival_seconds.std()
+cv_interval = std_interval / mean_interval if mean_interval > 0 else float('inf')
+
+# Regularity score (lower CV is better)
+# CV of 0 = perfect regularity (score 1.0)
+# CV of 1 = high variability (score ~0.5)
+regularity_score = max(0, 1 - cv_interval)
+
+return {
+	'score': regularity_score,
+	'mean_interval_seconds': mean_interval,
+	'std_interval_seconds': std_interval,
+	'coefficient_of_variation': cv_interval,
+	'min_interval_seconds': inter_arrival_seconds.min(),
+	'max_interval_seconds': inter_arrival_seconds.max()
+}
+
+def _assess_processing_delay(self, data, timestamp_col):
+"""Assess processing delay (current time vs. latest data timestamp)."""
+
+timestamps = pd.to_datetime(data[timestamp_col])
+latest_data_time = timestamps.max()
+current_time = pd.Timestamp.now()
+
+# Calculate delay
+delay = current_time - latest_data_time
+delay_hours = delay.total_seconds() / 3600
+
+# Score based on delay (domain-specific thresholds)
+if delay_hours <= 1:          # < 1 hour
+score = 1.0
+elif delay_hours <= 6:       # 1-6 hours
+score = 0.8
+elif delay_hours <= 24:      # 6-24 hours
+score = 0.6
+elif delay_hours <= 168:     # 1-7 days
+score = 0.4
+else:                        # > 7 days
+score = 0.2
+
+return {
+	'score': score,
+	'latest_data_timestamp': latest_data_time,
+	'current_timestamp': current_time,
+	'delay_hours': delay_hours,
+	'delay_category': self._categorize_delay(delay_hours)
+}
+
+def _assess_data_freshness(self, data, timestamp_col):
+"""Assess overall data freshness distribution."""
+
+timestamps = pd.to_datetime(data[timestamp_col])
+current_time = pd.Timestamp.now()
+
+# Calculate age of all data points
+data_ages = current_time - timestamps
+age_hours = data_ages.dt.total_seconds() / 3600
+
+# Freshness distribution
+fresh_count = (age_hours <= 24).sum()      # < 1 day
+recent_count = (age_hours <= 168).sum()    # < 1 week
+old_count = (age_hours > 168).sum()        # > 1 week
+
+total_count = len(age_hours)
+
+# Freshness score
+if total_count > 0:
+freshness_score = (
+(fresh_count / total_count) * 1.0 +
+((recent_count - fresh_count) / total_count) * 0.7 +
+(old_count / total_count) * 0.3
+)
+else:
+freshness_score = 0.0
+
+return {
+	'score': freshness_score,
+	'fresh_data_percentage': fresh_count / total_count if total_count > 0 else 0,
+	'recent_data_percentage': recent_count / total_count if total_count > 0 else 0,
+	'old_data_percentage': old_count / total_count if total_count > 0 else 0,
+	'median_age_hours': age_hours.median()
+}
+
+def _assess_temporal_drift(self, data, timestamp_col):
+"""Assess temporal drift in data arrival patterns."""
+
+timestamps = pd.to_datetime(data[timestamp_col]).sort_values()
+
+if len(timestamps) < 10:
+return {'score': 1.0, 'reason': 'Insufficient data for drift analysis'}
+
+# Split data into chunks to analyze trend
+chunk_size = max(5, len(timestamps) // 5)
+chunks = [timestamps[i:i+chunk_size] for i in range(0, len(timestamps), chunk_size)]
+
+if len(chunks) < 2:
+return {'score': 1.0, 'reason': 'Insufficient chunks for drift analysis'}
+
+# Calculate mean interval for each chunk
+chunk_intervals = []
+for chunk in chunks:
+if len(chunk) > 1:
+intervals = chunk.diff().dropna().dt.total_seconds()
+chunk_intervals.append(intervals.mean())
+
+if len(chunk_intervals) < 2:
+return {'score': 1.0, 'reason': 'Insufficient intervals for drift analysis'}
+
+# Check for trend in intervals (increasing/decreasing over time)
+from scipy.stats import linregress
+
+x = np.arange(len(chunk_intervals))
+slope, intercept, r_value, p_value, std_err = linregress(x, chunk_intervals)
+
+# Drift score (no trend is good, strong trend is bad)
+abs_r_value = abs(r_value)
+drift_score = max(0, 1 - abs_r_value)
+
+return {
+	'score': drift_score,
+	'trend_slope': slope,
+	'trend_correlation': r_value,
+	'trend_p_value': p_value,
+	'drift_detected': abs_r_value > 0.3 and p_value < 0.05
+}
+
+def _categorize_delay(self, delay_hours):
+"""Categorize delay into human-readable categories."""
+if delay_hours <= 1:
+return 'Very Fresh'
+elif delay_hours <= 6:
+return 'Fresh'
+elif delay_hours <= 24:
+return 'Recent'
+elif delay_hours <= 168:
+return 'Stale'
+else:
+return 'Very Stale'
+\end{lstlisting}
+
+
+\textbf{Consistency Assessment:}
+\begin{lstlisting}[style=mypython]
+class ConsistencyAssessor:
+"""Assess consistency of time series data."""
+
+def assess(self, data, timestamp_col, value_cols):
+"""Assess data consistency across multiple dimensions."""
+
+results = {
+	'format_consistency': self._assess_format_consistency(data, timestamp_col, value_cols),
+	'temporal_consistency': self._assess_temporal_consistency(data, timestamp_col),
+	'value_consistency': self._assess_value_consistency(data, value_cols),
+	'cross_series_consistency': self._assess_cross_series_consistency(data, value_cols)
+}
+
+# Weighted average of consistency aspects
+overall_score = (
+results['format_consistency']['score'] * 0.25 +
+results['temporal_consistency']['score'] * 0.25 +
+results['value_consistency']['score'] * 0.25 +
+results['cross_series_consistency']['score'] * 0.25
+)
+
+return overall_score, results
+
+def _assess_format_consistency(self, data, timestamp_col, value_cols):
+"""Assess consistency of data formats."""
+
+format_issues = {}
+
+# Timestamp format consistency
+timestamp_series = data[timestamp_col]
+
+# Check for mixed timestamp formats
+try:
+parsed_timestamps = pd.to_datetime(timestamp_series, infer_datetime_format=True)
+timestamp_parsing_success = (~parsed_timestamps.isnull()).sum() / len(timestamp_series)
+except:
+timestamp_parsing_success = 0.0
+
+format_issues['timestamp_format'] = {
+	'parsing_success_rate': timestamp_parsing_success,
+	'unparseable_count': len(timestamp_series) - int(timestamp_parsing_success * len(timestamp_series))
+}
+
+# Value format consistency
+value_format_scores = []
+
+for col in value_cols:
+# Check numeric consistency
+numeric_conversion_rate = pd.to_numeric(data[col], errors='coerce').notna().sum() / len(data[col])
+
+# Check for mixed types
+type_counts = data[col].apply(type).value_counts()
+type_consistency = type_counts.iloc[0] / len(data[col]) if len(type_counts) > 0 else 0
+
+format_issues[f'{col}_format'] = {
+	'numeric_conversion_rate': numeric_conversion_rate,
+	'type_consistency': type_consistency,
+	'detected_types': type_counts.to_dict()
+}
+
+value_format_scores.append((numeric_conversion_rate + type_consistency) / 2)
+
+overall_format_score = (
+timestamp_parsing_success * 0.5 +
+np.mean(value_format_scores) * 0.5 if value_format_scores else timestamp_parsing_success
+)
+
+return {
+	'score': overall_format_score,
+	'details': format_issues
+}
+
+def _assess_temporal_consistency(self, data, timestamp_col):
+"""Assess temporal consistency - ordering, duplicates, gaps."""
+
+timestamps = pd.to_datetime(data[timestamp_col])
+
+# Check chronological ordering
+is_sorted = timestamps.is_monotonic_increasing
+
+# Check for duplicate timestamps
+duplicate_timestamps = timestamps.duplicated().sum()
+
+# Check for reasonable timestamp ranges
+min_timestamp = timestamps.min()
+max_timestamp = timestamps.max()
+current_time = pd.Timestamp.now()
+
+reasonable_range = (
+min_timestamp >= pd.Timestamp('1970-01-01') and
+max_timestamp <= current_time + pd.Timedelta(days=1)  # Allow slight future dates
+)
+
+# Calculate consistency score
+ordering_score = 1.0 if is_sorted else 0.5
+duplicate_score = 1.0 - (duplicate_timestamps / len(timestamps))
+range_score = 1.0 if reasonable_range else 0.5
+
+temporal_consistency_score = (ordering_score + duplicate_score + range_score) / 3
+
+return {
+	'score': temporal_consistency_score,
+	'is_chronologically_ordered': is_sorted,
+	'duplicate_timestamp_count': duplicate_timestamps,
+	'timestamp_range_reasonable': reasonable_range,
+	'min_timestamp': min_timestamp,
+	'max_timestamp': max_timestamp
+}
+
+def _assess_value_consistency(self, data, value_cols):
+"""Assess consistency of value distributions over time."""
+
+consistency_scores = []
+details = {}
+
+for col in value_cols:
+series = pd.to_numeric(data[col], errors='coerce')
+
+if series.notna().sum() < 10:
+details[col] = {'score': 0.5, 'reason': 'Insufficient numeric data'}
+continue
+
+# Split data into temporal chunks
+chunk_size = max(10, len(series) // 5)
+chunks = []
+
+for i in range(0, len(series), chunk_size):
+chunk = series.iloc[i:i+chunk_size].dropna()
+if len(chunk) >= 5:  # Minimum for statistical analysis
+chunks.append(chunk)
+
+if len(chunks) < 2:
+details[col] = {'score': 0.5, 'reason': 'Insufficient chunks for consistency analysis'}
+continue
+
+# Compare distribution characteristics across chunks
+means = [chunk.mean() for chunk in chunks]
+stds = [chunk.std() for chunk in chunks]
+
+# Consistency measured by stability of mean and std
+mean_cv = np.std(means) / np.mean(means) if np.mean(means) != 0 else 0
+std_cv = np.std(stds) / np.mean(stds) if np.mean(stds) != 0 else 0
+
+# Lower coefficient of variation indicates higher consistency
+consistency_score = max(0, 1 - (mean_cv + std_cv) / 2)
+
+consistency_scores.append(consistency_score)
+details[col] = {
+	'score': consistency_score,
+	'mean_coefficient_of_variation': mean_cv,
+	'std_coefficient_of_variation': std_cv,
+	'chunk_count': len(chunks)
+}
+
+overall_consistency = np.mean(consistency_scores) if consistency_scores else 0.0
+
+return {
+	'score': overall_consistency,
+	'by_column': details
+}
+
+def _assess_cross_series_consistency(self, data, value_cols):
+"""Assess consistency across related time series."""
+
+if len(value_cols) < 2:
+return {'score': 1.0, 'reason': 'Single series - no cross-series analysis needed'}
+
+consistency_results = {}
+
+# Convert all columns to numeric
+numeric_data = {}
+for col in value_cols:
+numeric_series = pd.to_numeric(data[col], errors='coerce')
+if numeric_series.notna().sum() >= 10:
+numeric_data[col] = numeric_series
+
+if len(numeric_data) < 2:
+return {'score': 0.5, 'reason': 'Insufficient numeric columns for cross-series analysis'}
+
+# Calculate pairwise correlations
+correlation_matrix = pd.DataFrame(numeric_data).corr()
+
+# Stability of correlations over time
+chunk_size = max(50, len(data) // 5)
+correlation_stability_scores = []
+
+for i in range(len(numeric_data)):
+for j in range(i+1, len(numeric_data)):
+col1, col2 = list(numeric_data.keys())[i], list(numeric_data.keys())[j]
+
+chunk_correlations = []
+for start_idx in range(0, len(data) - chunk_size, chunk_size):
+chunk_data = pd.DataFrame({
+	col1: numeric_data[col1].iloc[start_idx:start_idx+chunk_size],
+	col2: numeric_data[col2].iloc[start_idx:start_idx+chunk_size]
+}).dropna()
+
+if len(chunk_data) >= 10:
+chunk_corr = chunk_data[col1].corr(chunk_data[col2])
+if not pd.isna(chunk_corr):
+chunk_correlations.append(chunk_corr)
+
+if len(chunk_correlations) >= 2:
+stability_score = 1 - np.std(chunk_correlations)  # Lower std = higher stability
+correlation_stability_scores.append(max(0, stability_score))
+
+cross_series_score = np.mean(correlation_stability_scores) if correlation_stability_scores else 0.5
+
+return {
+	'score': cross_series_score,
+	'correlation_matrix': correlation_matrix.to_dict(),
+	'correlation_stability_scores': correlation_stability_scores
+}
+\end{lstlisting}
+
+
+\begin{marginfigure}[-4cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/11.1%20Consistency%20Assessment.py
+	}
+\end{marginfigure}
+
+\section{Automated Quality Monitoring}
+\textbf{Real-Time Quality Monitoring System:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/11.2%20Real-Time%20Quality%20Monitoring%20System.py
+	}
+\end{marginfigure}
+
+
+
+\begin{lstlisting}[style=mypython]
+class RealTimeQualityMonitor:
+"""
+Real-time monitoring system for time series data quality.
+"""
+
+def __init__(self, quality_framework, alert_thresholds=None, history_window='30D'):
+self.quality_framework = quality_framework
+self.alert_thresholds = alert_thresholds or self._default_thresholds()
+self.history_window = history_window
+self.quality_history = []
+self.alert_history = []
+
+def _default_thresholds(self):
+"""Default alert thresholds for quality dimensions."""
+return {
+	'overall_score': {'critical': 0.6, 'warning': 0.8},
+	'completeness': {'critical': 0.7, 'warning': 0.9},
+	'timeliness': {'critical': 0.6, 'warning': 0.8},
+	'consistency': {'critical': 0.7, 'warning': 0.9},
+	'accuracy': {'critical': 0.8, 'warning': 0.95}
+}
+
+def monitor_batch(self, data, timestamp_col='timestamp', value_cols=None, 
+metadata=None):
+"""
+Monitor a batch of data and generate alerts if necessary.
+"""
+
+# Assess quality
+quality_result = self.quality_framework.assess_quality(
+data, timestamp_col, value_cols
+)
+
+# Add metadata
+quality_result['batch_metadata'] = metadata or {}
+quality_result['batch_size'] = len(data)
+quality_result['batch_timespan'] = self._calculate_timespan(data, timestamp_col)
+
+# Store in history
+self._update_history(quality_result)
+
+# Check for alerts
+alerts = self._check_alerts(quality_result)
+
+# Generate monitoring report
+monitoring_report = {
+	'quality_assessment': quality_result,
+	'alerts': alerts,
+	'trends': self._analyze_trends(),
+	'recommendations': self._generate_recommendations(quality_result, alerts)
+}
+
+return monitoring_report
+
+def _calculate_timespan(self, data, timestamp_col):
+"""Calculate timespan of data batch."""
+timestamps = pd.to_datetime(data[timestamp_col])
+return {
+	'start': timestamps.min(),
+	'end': timestamps.max(),
+	'duration': timestamps.max() - timestamps.min()
+}
+
+def _update_history(self, quality_result):
+"""Update quality monitoring history."""
+self.quality_history.append(quality_result)
+
+# Limit history size (keep only recent entries)
+cutoff_time = pd.Timestamp.now() - pd.Timedelta(self.history_window)
+self.quality_history = [
+result for result in self.quality_history
+if result['assessment_timestamp'] >= cutoff_time
+]
+
+def _check_alerts(self, quality_result):
+"""Check for quality alerts based on thresholds."""
+alerts = []
+
+overall_score = quality_result['overall_score']
+dimension_scores = quality_result['dimension_scores']
+
+# Check overall score
+if overall_score <= self.alert_thresholds['overall_score']['critical']:
+alerts.append({
+	'type': 'critical',
+	'dimension': 'overall',
+	'score': overall_score,
+	'threshold': self.alert_thresholds['overall_score']['critical'],
+	'message': f"Critical: Overall data quality score ({overall_score:.3f}) below critical threshold"
+})
+elif overall_score <= self.alert_thresholds['overall_score']['warning']:
+alerts.append({
+	'type': 'warning',
+	'dimension': 'overall',
+	'score': overall_score,
+	'threshold': self.alert_thresholds['overall_score']['warning'],
+	'message': f"Warning: Overall data quality score ({overall_score:.3f}) below warning threshold"
+})
+
+# Check dimension scores
+for dimension, score in dimension_scores.items():
+if dimension in self.alert_thresholds:
+thresholds = self.alert_thresholds[dimension]
+
+if score <= thresholds['critical']:
+alerts.append({
+	'type': 'critical',
+	'dimension': dimension,
+	'score': score,
+	'threshold': thresholds['critical'],
+	'message': f"Critical: {dimension.title()} score ({score:.3f}) below critical threshold"
+})
+elif score <= thresholds['warning']:
+alerts.append({
+	'type': 'warning',
+	'dimension': dimension,
+	'score': score,
+	'threshold': thresholds['warning'],
+	'message': f"Warning: {dimension.title()} score ({score:.3f}) below warning threshold"
+})
+
+# Store alerts in history
+for alert in alerts:
+alert['timestamp'] = pd.Timestamp.now()
+self.alert_history.append(alert)
+
+return alerts
+
+def _analyze_trends(self):
+"""Analyze quality trends over time."""
+if len(self.quality_history) < 2:
+return {'status': 'insufficient_data'}
+
+# Extract time series of quality scores
+timestamps = [result['assessment_timestamp'] for result in self.quality_history]
+overall_scores = [result['overall_score'] for result in self.quality_history]
+
+# Calculate trend
+from scipy.stats import linregress
+
+x = np.arange(len(overall_scores))
+slope, intercept, r_value, p_value, std_err = linregress(x, overall_scores)
+
+# Trend analysis
+trend_direction = 'improving' if slope > 0.01 else 'degrading' if slope < -0.01 else 'stable'
+trend_strength = abs(r_value)
+
+# Recent vs. historical comparison
+recent_scores = overall_scores[-5:] if len(overall_scores) >= 5 else overall_scores
+historical_scores = overall_scores[:-5] if len(overall_scores) >= 10 else overall_scores[:-len(recent_scores)]
+
+if historical_scores:
+recent_avg = np.mean(recent_scores)
+historical_avg = np.mean(historical_scores)
+relative_change = (recent_avg - historical_avg) / historical_avg if historical_avg != 0 else 0
+else:
+relative_change = 0
+
+return {
+	'trend_direction': trend_direction,
+	'trend_strength': trend_strength,
+	'trend_slope': slope,
+	'trend_significance': p_value,
+	'recent_vs_historical': {
+		'relative_change': relative_change,
+		'recent_average': np.mean(recent_scores),
+		'historical_average': np.mean(historical_scores) if historical_scores else None
+	}
+}
+
+def _generate_recommendations(self, quality_result, alerts):
+"""Generate actionable recommendations based on quality assessment."""
+recommendations = []
+
+# Overall quality recommendations
+if quality_result['overall_score'] < 0.8:
+recommendations.append({
+	'priority': 'high',
+	'category': 'overall',
+	'action': 'Implement comprehensive data quality improvement plan',
+	'details': 'Overall data quality is below acceptable threshold'
+})
+
+# Dimension-specific recommendations
+dimension_scores = quality_result['dimension_scores']
+
+if dimension_scores.get('completeness', 1.0) < 0.8:
+recommendations.append({
+	'priority': 'high',
+	'category': 'completeness',
+	'action': 'Investigate data collection processes',
+	'details': 'High levels of missing data detected'
+})
+
+if dimension_scores.get('timeliness', 1.0) < 0.7:
+recommendations.append({
+	'priority': 'medium',
+	'category': 'timeliness',
+	'action': 'Review data pipeline latency',
+	'details': 'Data arrival delays or irregular patterns detected'
+})
+
+if dimension_scores.get('consistency', 1.0) < 0.8:
+recommendations.append({
+	'priority': 'medium',
+	'category': 'consistency',
+	'action': 'Standardize data formats and validation rules',
+	'details': 'Inconsistencies in data format or distribution detected'
+})
+
+# Alert-based recommendations
+critical_alerts = [alert for alert in alerts if alert['type'] == 'critical']
+if critical_alerts:
+recommendations.append({
+	'priority': 'critical',
+	'category': 'alerts',
+	'action': 'Immediate investigation required',
+	'details': f'{len(critical_alerts)} critical quality alerts triggered'
+})
+
+return recommendations
+
+def generate_quality_dashboard(self):
+"""Generate dashboard data for quality monitoring visualization."""
+
+if not self.quality_history:
+return {'status': 'no_data'}
+
+# Time series data for charts
+timestamps = [result['assessment_timestamp'] for result in self.quality_history]
+overall_scores = [result['overall_score'] for result in self.quality_history]
+
+# Dimension score time series
+dimension_time_series = {}
+if self.quality_history:
+dimensions = self.quality_history[0]['dimension_scores'].keys()
+for dim in dimensions:
+dimension_time_series[dim] = [
+result['dimension_scores'].get(dim, 0) for result in self.quality_history
+]
+
+# Recent alerts summary
+recent_alerts = [
+alert for alert in self.alert_history
+if alert['timestamp'] >= pd.Timestamp.now() - pd.Timedelta('7D')
+]
+
+alert_summary = {
+	'critical_count': len([a for a in recent_alerts if a['type'] == 'critical']),
+	'warning_count': len([a for a in recent_alerts if a['type'] == 'warning']),
+	'total_count': len(recent_alerts)
+}
+
+# Current status
+current_quality = self.quality_history[-1] if self.quality_history else None
+
+return {
+	'current_status': {
+		'overall_score': current_quality['overall_score'] if current_quality else None,
+		'dimension_scores': current_quality['dimension_scores'] if current_quality else {},
+		'last_assessment': current_quality['assessment_timestamp'] if current_quality else None
+	},
+	'time_series': {
+		'timestamps': timestamps,
+		'overall_scores': overall_scores,
+		'dimension_scores': dimension_time_series
+	},
+	'alerts': {
+		'recent_summary': alert_summary,
+		'recent_alerts': recent_alerts[-10:]  # Last 10 alerts
+	},
+	'trends': self._analyze_trends()
+}
+\end{lstlisting}
+\section{Domain-Specific Quality Assessment}
+\textbf{Financial Time Series Quality:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/11.3%20Financial%20Time%20Series%20Quality.py
+	}
+\end{marginfigure}
+
+
+
+\begin{lstlisting}[style=mypython]
+class FinancialDataQualityAssessor:
+"""Specialized quality assessment for financial time series data."""
+
+def __init__(self):
+self.trading_hours = {
+	'NYSE': {'start': '09:30', 'end': '16:00', 'timezone': 'America/New_York'},
+	'LSE': {'start': '08:00', 'end': '16:30', 'timezone': 'Europe/London'},
+	'TSE': {'start': '09:00', 'end': '15:00', 'timezone': 'Asia/Tokyo'}
+}
+
+def assess_financial_quality(self, data, price_col='close', volume_col='volume', 
+exchange='NYSE'):
+"""
+Comprehensive quality assessment for financial data.
+"""
+
+quality_results = {
+	'price_quality': self._assess_price_quality(data, price_col),
+	'volume_quality': self._assess_volume_quality(data, volume_col),
+	'market_hours_compliance': self._assess_market_hours(data, exchange),
+	'price_volume_relationship': self._assess_price_volume_relationship(
+	data, price_col, volume_col
+	),
+	'market_microstructure': self._assess_microstructure_quality(
+	data, price_col, volume_col
+	)
+}
+
+# Calculate weighted overall score
+weights = {
+	'price_quality': 0.3,
+	'volume_quality': 0.2,
+	'market_hours_compliance': 0.1,
+	'price_volume_relationship': 0.2,
+	'market_microstructure': 0.2
+}
+
+overall_score = sum(
+quality_results[dimension]['score'] * weight
+for dimension, weight in weights.items()
+if 'score' in quality_results[dimension]
+)
+
+return {
+	'overall_score': overall_score,
+	'detailed_results': quality_results,
+	'assessment_type': 'financial'
+}
+
+def _assess_price_quality(self, data, price_col):
+"""Assess quality of price data."""
+
+prices = pd.to_numeric(data[price_col], errors='coerce')
+
+# Basic price validation
+negative_prices = (prices < 0).sum()
+zero_prices = (prices == 0).sum()
+missing_prices = prices.isnull().sum()
+
+# Price movement validation
+price_changes = prices.pct_change()
+extreme_movements = (abs(price_changes) > 0.2).sum()  # >20% moves
+
+# Price continuity (gaps)
+price_gaps = self._detect_price_gaps(prices)
+
+# Calculate quality score
+total_records = len(prices)
+quality_issues = negative_prices + zero_prices + missing_prices + extreme_movements
+quality_score = max(0, 1 - (quality_issues / total_records))
+
+return {
+	'score': quality_score,
+	'negative_prices': negative_prices,
+	'zero_prices': zero_prices,
+	'missing_prices': missing_prices,
+	'extreme_movements': extreme_movements,
+	'price_gaps': len(price_gaps),
+	'price_range': (prices.min(), prices.max())
+}
+
+def _assess_volume_quality(self, data, volume_col):
+"""Assess quality of volume data."""
+
+if volume_col not in data.columns:
+return {'score': 0.0, 'reason': 'Volume data not available'}
+
+volumes = pd.to_numeric(data[volume_col], errors='coerce')
+
+# Volume validation
+negative_volumes = (volumes < 0).sum()
+zero_volumes = (volumes == 0).sum()
+missing_volumes = volumes.isnull().sum()
+
+# Volume patterns
+volume_spikes = self._detect_volume_spikes(volumes)
+
+# Calculate quality score
+total_records = len(volumes)
+quality_issues = negative_volumes + missing_volumes
+
+# Zero volumes might be acceptable (e.g., after hours)
+if zero_volumes / total_records > 0.5:  # Too many zero volumes
+quality_issues += zero_volumes * 0.5
+
+quality_score = max(0, 1 - (quality_issues / total_records))
+
+return {
+	'score': quality_score,
+	'negative_volumes': negative_volumes,
+	'zero_volumes': zero_volumes,
+	'missing_volumes': missing_volumes,
+	'volume_spikes': len(volume_spikes),
+	'volume_statistics': {
+		'mean': volumes.mean(),
+		'median': volumes.median(),
+		'std': volumes.std()
+	}
+}
+
+def _assess_market_hours(self, data, exchange):
+"""Assess compliance with market hours."""
+
+if 'timestamp' not in data.columns:
+return {'score': 0.5, 'reason': 'No timestamp column for market hours analysis'}
+
+timestamps = pd.to_datetime(data['timestamp'])
+
+if exchange not in self.trading_hours:
+return {'score': 0.5, 'reason': f'Unknown exchange: {exchange}'}
+
+market_config = self.trading_hours[exchange]
+
+# Convert to market timezone
+market_tz = market_config['timezone']
+market_timestamps = timestamps.dt.tz_convert(market_tz)
+
+# Define market hours
+market_start = pd.to_datetime(market_config['start']).time()
+market_end = pd.to_datetime(market_config['end']).time()
+
+# Check market hours compliance
+in_market_hours = (
+(market_timestamps.dt.time >= market_start) &
+(market_timestamps.dt.time <= market_end) &
+(market_timestamps.dt.weekday < 5)  # Monday to Friday
+)
+
+compliance_rate = in_market_hours.sum() / len(timestamps)
+
+return {
+	'score': compliance_rate,
+	'compliance_rate': compliance_rate,
+	'records_in_market_hours': in_market_hours.sum(),
+	'records_outside_market_hours': (~in_market_hours).sum(),
+	'exchange': exchange
+}
+
+def _assess_price_volume_relationship(self, data, price_col, volume_col):
+"""Assess the relationship between price and volume."""
+
+if volume_col not in data.columns:
+return {'score': 0.5, 'reason': 'Volume data not available'}
+
+prices = pd.to_numeric(data[price_col], errors='coerce')
+volumes = pd.to_numeric(data[volume_col], errors='coerce')
+
+# Calculate price changes and volume
+price_changes = prices.pct_change().abs()
+
+# Remove invalid data
+valid_mask = ~(prices.isnull() | volumes.isnull() | price_changes.isnull())
+valid_price_changes = price_changes[valid_mask]
+valid_volumes = volumes[valid_mask]
+
+if len(valid_price_changes) < 10:
+return {'score': 0.5, 'reason': 'Insufficient valid data'}
+
+# Calculate correlation between price changes and volume
+correlation = valid_price_changes.corr(valid_volumes)
+
+# Higher correlation suggests better quality relationship
+# (large price moves should correspond to high volume)
+correlation_score = abs(correlation) if not pd.isna(correlation) else 0
+
+return {
+	'score': correlation_score,
+	'price_volume_correlation': correlation,
+	'valid_observations': len(valid_price_changes)
+}
+
+def _assess_microstructure_quality(self, data, price_col, volume_col):
+"""Assess market microstructure quality indicators."""
+
+prices = pd.to_numeric(data[price_col], errors='coerce')
+
+# Bid-ask spread estimation (using price volatility as proxy)
+returns = prices.pct_change()
+volatility = returns.std()
+
+# Tick size analysis
+price_increments = prices.diff().dropna()
+price_increments = price_increments[price_increments != 0]
+
+if len(price_increments) > 0:
+min_increment = price_increments.abs().min()
+tick_regularity = (price_increments.abs() % min_increment == 0).mean()
+else:
+tick_regularity = 0
+
+# Price impact analysis (simplified)
+if volume_col in data.columns:
+volumes = pd.to_numeric(data[volume_col], errors='coerce')
+volume_returns = volumes.pct_change()
+
+# Price impact should be correlated with volume changes
+if len(returns.dropna()) > 0 and len(volume_returns.dropna()) > 0:
+impact_correlation = abs(returns.corr(volume_returns))
+if pd.isna(impact_correlation):
+impact_correlation = 0
+else:
+impact_correlation = 0
+else:
+impact_correlation = 0.5
+
+# Combine microstructure indicators
+microstructure_score = (tick_regularity * 0.5 + impact_correlation * 0.5)
+
+return {
+	'score': microstructure_score,
+	'volatility': volatility,
+	'tick_regularity': tick_regularity,
+	'price_impact_correlation': impact_correlation,
+	'min_price_increment': min_increment if len(price_increments) > 0 else None
+}
+
+def _detect_price_gaps(self, prices):
+"""Detect significant price gaps."""
+price_changes = prices.pct_change()
+# Define gap as price change > 10%
+gaps = price_changes[abs(price_changes) > 0.1]
+return gaps.dropna()
+
+def _detect_volume_spikes(self, volumes):
+"""Detect volume spikes (unusually high volume)."""
+volume_mean = volumes.mean()
+volume_std = volumes.std()
+
+# Define spike as volume > mean + 3*std
+threshold = volume_mean + 3 * volume_std
+spikes = volumes[volumes > threshold]
+
+return spikes.dropna()
+\end{lstlisting}
+
+\par This comprehensive data quality framework provides:
+\begin{enumerate}
+	\item \textbf{Multi-Dimensional Assessment:} Seven core quality dimensions specifically adapted for time series data
+
+\item \textbf{Real-Time Monitoring:} Automated quality monitoring with alert generation and trend analysis
+
+\item \textbf{Domain Specialization:} Specialized assessors for financial and IoT data with industry-specific quality metrics
+
+\item \textbf{Actionable Insights:} Automated recommendation generation based on quality assessment results
+\end{enumerate}
+
+\par The framework enables organizations to maintain high-quality time series data through systematic measurement, monitoring, and improvement processes, providing the foundation for reliable analysis and modeling outcomes.

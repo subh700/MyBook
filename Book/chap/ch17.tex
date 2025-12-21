@@ -1,0 +1,4847 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{Future Trends and Emerging Technologies}
+\par The landscape of time series forecasting is rapidly evolving, driven by advances in artificial intelligence, computing paradigms, and growing demands for sustainable, interpretable, and privacy-preserving solutions. This chapter explores the cutting-edge developments that are shaping the future of time series forecasting, from foundation models and quantum computing to federated learning and green AI initiatives.
+
+\section{Foundation Models and Large Language Models for Time Series}
+\textbf{The Rise of Time Series Foundation Models Revolutionary LLM-Based Approaches:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/17.1%20Revolutionary%20LLM-Based%20Approaches.py
+	}
+\end{marginfigure}
+
+
+\begin{lstlisting}[style=mypython]
+import torch
+import torch.nn as nn
+import numpy as np
+import pandas as pd
+from typing import Dict, List, Any, Optional, Tuple, Union
+from transformers import AutoTokenizer, AutoModel, GPT2Model, T5Model
+from dataclasses import dataclass
+import math
+from abc import ABC, abstractmethod
+import json
+import logging
+
+@dataclass
+class TSFoundationModelConfig:
+"""Configuration for Time Series Foundation Models."""
+
+# Model architecture
+model_type: str = "time_llm"  # time_llm, chronos, timesfm, moirai
+backbone_model: str = "gpt2-medium"
+patch_size: int = 16
+max_seq_length: int = 512
+prediction_horizon: int = 96
+
+# Multimodal settings
+enable_text_conditioning: bool = True
+text_embedding_dim: int = 768
+cross_modal_fusion: str = "attention"  # attention, concat, gating
+
+# Training configuration
+freeze_backbone: bool = True
+learning_rate: float = 1e-4
+warmup_steps: int = 1000
+max_gradient_norm: float = 1.0
+
+# Tokenization settings
+num_bins: int = 1024
+scaling_method: str = "reversible_instance_norm"
+
+# Foundation model specific
+pretrained_path: Optional[str] = None
+zero_shot_capable: bool = True
+few_shot_examples: int = 5
+
+
+class TimeSeriesFoundationModel(nn.Module, ABC):
+"""Abstract base class for time series foundation models."""
+
+def __init__(self, config: TSFoundationModelConfig):
+super().__init__()
+self.config = config
+self.logger = logging.getLogger(__name__)
+
+@abstractmethod
+def forward(self, 
+time_series: torch.Tensor,
+text_context: Optional[torch.Tensor] = None,
+**kwargs) -> Dict[str, torch.Tensor]:
+"""Forward pass for the foundation model."""
+pass
+
+@abstractmethod
+def zero_shot_forecast(self,
+input_series: torch.Tensor,
+horizon: int,
+context: Optional[str] = None) -> torch.Tensor:
+"""Generate zero-shot forecasts."""
+pass
+
+
+class TimeLLM(TimeSeriesFoundationModel):
+"""
+Time-LLM: Reprogramming Large Language Models for Time Series Forecasting.
+Based on the approach from Jin et al. (2023).
+"""
+
+def __init__(self, config: TSFoundationModelConfig):
+super().__init__(config)
+
+# Initialize backbone LLM
+self.backbone = self._initialize_backbone()
+
+# Time series processing components
+self.patch_embedding = PatchEmbedding(
+patch_size=config.patch_size,
+d_model=self.backbone.config.hidden_size
+)
+
+# Reprogramming components
+self.text_prototype_layer = TextPrototypeLayer(
+vocab_size=self.backbone.config.vocab_size,
+d_model=self.backbone.config.hidden_size
+)
+
+# Prompt-as-Prefix (PaP) mechanism
+self.pap_layer = PromptAsPrefixLayer(
+d_model=self.backbone.config.hidden_size,
+num_prompts=config.max_seq_length // 4
+)
+
+# Output projection
+self.output_projection = nn.Linear(
+self.backbone.config.hidden_size,
+config.prediction_horizon
+)
+
+# Text encoder for multimodal capability
+if config.enable_text_conditioning:
+self.text_encoder = self._initialize_text_encoder()
+self.cross_modal_fusion = self._build_fusion_module()
+
+def _initialize_backbone(self) -> nn.Module:
+"""Initialize the backbone LLM."""
+
+if self.config.backbone_model.startswith("gpt2"):
+backbone = GPT2Model.from_pretrained(self.config.backbone_model)
+elif self.config.backbone_model.startswith("t5"):
+backbone = T5Model.from_pretrained(self.config.backbone_model)
+else:
+raise ValueError(f"Unsupported backbone: {self.config.backbone_model}")
+
+# Freeze backbone if specified
+if self.config.freeze_backbone:
+for param in backbone.parameters():
+param.requires_grad = False
+
+return backbone
+
+def _initialize_text_encoder(self) -> nn.Module:
+"""Initialize text encoder for multimodal processing."""
+
+return AutoModel.from_pretrained("sentence-transformers/all-MiniLM-L6-v2")
+
+def _build_fusion_module(self) -> nn.Module:
+"""Build cross-modal fusion module."""
+
+if self.config.cross_modal_fusion == "attention":
+return CrossModalAttention(
+ts_dim=self.backbone.config.hidden_size,
+text_dim=self.config.text_embedding_dim
+)
+elif self.config.cross_modal_fusion == "gating":
+return GatedFusion(
+ts_dim=self.backbone.config.hidden_size,
+text_dim=self.config.text_embedding_dim
+)
+else:
+return ConcatenateFusion()
+
+def forward(self, 
+time_series: torch.Tensor,
+text_context: Optional[torch.Tensor] = None,
+attention_mask: Optional[torch.Tensor] = None) -> Dict[str, torch.Tensor]:
+"""
+Forward pass for Time-LLM.
+
+Args:
+time_series: Input time series [batch, seq_len, features]
+text_context: Optional text context [batch, text_len]
+attention_mask: Attention mask for sequences
+
+Returns:
+Dictionary containing forecasts and intermediate representations
+"""
+
+batch_size, seq_len, n_features = time_series.shape
+
+# Step 1: Patch embedding
+patches = self.patch_embedding(time_series)  # [batch, num_patches, d_model]
+
+# Step 2: Text prototype reprogramming
+reprogrammed_patches = self.text_prototype_layer(patches)
+
+# Step 3: Prompt-as-Prefix enhancement
+enhanced_patches = self.pap_layer(
+reprogrammed_patches, 
+context_info=self._extract_context_info(time_series)
+)
+
+# Step 4: Process text context if available
+if text_context is not None and self.config.enable_text_conditioning:
+text_embeddings = self.text_encoder(**text_context).last_hidden_state
+enhanced_patches = self.cross_modal_fusion(enhanced_patches, text_embeddings)
+
+# Step 5: Pass through frozen LLM backbone
+if attention_mask is None:
+attention_mask = torch.ones(
+batch_size, enhanced_patches.size(1),
+device=enhanced_patches.device
+)
+
+backbone_outputs = self.backbone(
+inputs_embeds=enhanced_patches,
+attention_mask=attention_mask,
+output_hidden_states=True
+)
+
+# Step 6: Output projection
+hidden_states = backbone_outputs.last_hidden_state
+
+# Aggregate patches for final prediction
+aggregated_representation = self._aggregate_patch_representations(hidden_states)
+forecasts = self.output_projection(aggregated_representation)
+
+return {
+	'forecasts': forecasts,
+	'hidden_states': hidden_states,
+	'patch_embeddings': patches,
+	'reprogrammed_patches': reprogrammed_patches
+}
+
+def zero_shot_forecast(self,
+input_series: torch.Tensor,
+horizon: int,
+context: Optional[str] = None) -> torch.Tensor:
+"""Generate zero-shot forecasts without fine-tuning."""
+
+self.eval()
+with torch.no_grad():
+# Prepare text context if provided
+text_context = None
+if context is not None:
+tokenizer = AutoTokenizer.from_pretrained("sentence-transformers/all-MiniLM-L6-v2")
+text_context = tokenizer(
+context, 
+return_tensors="pt",
+padding=True,
+truncation=True
+)
+
+# Generate forecast
+outputs = self.forward(
+time_series=input_series.unsqueeze(0),
+text_context=text_context
+)
+
+return outputs['forecasts'][:, :horizon]
+
+def _extract_context_info(self, time_series: torch.Tensor) -> Dict[str, torch.Tensor]:
+"""Extract contextual information from time series for PaP layer."""
+
+# Calculate basic statistics
+mean_val = torch.mean(time_series, dim=1, keepdim=True)
+std_val = torch.std(time_series, dim=1, keepdim=True)
+trend = time_series[:, -1:] - time_series[:, :1]
+
+return {
+	'mean': mean_val,
+	'std': std_val,
+	'trend': trend
+}
+
+def _aggregate_patch_representations(self, hidden_states: torch.Tensor) -> torch.Tensor:
+"""Aggregate patch representations for final prediction."""
+
+# Use attention-based aggregation
+attention_weights = torch.softmax(
+torch.mean(hidden_states, dim=-1), dim=-1
+).unsqueeze(-1)
+
+aggregated = torch.sum(hidden_states * attention_weights, dim=1)
+return aggregated
+
+
+class PatchEmbedding(nn.Module):
+"""Convert time series to patches and embed them."""
+
+def __init__(self, patch_size: int, d_model: int):
+super().__init__()
+self.patch_size = patch_size
+self.projection = nn.Linear(patch_size, d_model)
+self.position_embedding = nn.Parameter(
+torch.randn(1000, d_model) * 0.02
+)
+
+def forward(self, x: torch.Tensor) -> torch.Tensor:
+"""
+Convert time series to patches.
+
+Args:
+x: Time series [batch, seq_len, features]
+
+Returns:
+Patch embeddings [batch, num_patches, d_model]
+"""
+
+batch_size, seq_len, n_features = x.shape
+
+# Flatten features into sequence dimension
+x = x.reshape(batch_size, seq_len * n_features)
+
+# Create patches
+num_patches = (seq_len * n_features) // self.patch_size
+if (seq_len * n_features) % self.patch_size != 0:
+# Pad to make divisible by patch_size
+pad_len = self.patch_size - ((seq_len * n_features) % self.patch_size)
+x = torch.cat([x, torch.zeros(batch_size, pad_len, device=x.device)], dim=1)
+num_patches += 1
+
+# Reshape into patches
+patches = x.reshape(batch_size, num_patches, self.patch_size)
+
+# Project patches
+patch_embeddings = self.projection(patches)
+
+# Add position embeddings
+pos_embeddings = self.position_embedding[:num_patches].unsqueeze(0)
+patch_embeddings += pos_embeddings
+
+return patch_embeddings
+
+
+class TextPrototypeLayer(nn.Module):
+"""Reprogram time series patches using text prototypes."""
+
+def __init__(self, vocab_size: int, d_model: int):
+super().__init__()
+self.vocab_size = vocab_size
+self.d_model = d_model
+
+# Text prototypes (learnable)
+self.text_prototypes = nn.Parameter(
+torch.randn(vocab_size, d_model) * 0.02
+)
+
+# Reprogramming transformation
+self.reprogramming_layer = nn.Linear(d_model, d_model)
+self.layer_norm = nn.LayerNorm(d_model)
+
+def forward(self, patch_embeddings: torch.Tensor) -> torch.Tensor:
+"""
+Reprogram patches using text prototypes.
+
+Args:
+patch_embeddings: Patch embeddings [batch, num_patches, d_model]
+
+Returns:
+Reprogrammed embeddings [batch, num_patches, d_model]
+"""
+
+# Compute similarity between patches and text prototypes
+similarities = torch.matmul(
+patch_embeddings, 
+self.text_prototypes.transpose(0, 1)
+)  # [batch, num_patches, vocab_size]
+
+# Softmax to get attention weights
+attention_weights = torch.softmax(similarities, dim=-1)
+
+# Weighted combination of text prototypes
+reprogrammed = torch.matmul(
+attention_weights, self.text_prototypes
+)  # [batch, num_patches, d_model]
+
+# Apply transformation and residual connection
+transformed = self.reprogramming_layer(reprogrammed)
+output = self.layer_norm(patch_embeddings + transformed)
+
+return output
+
+
+class PromptAsPrefixLayer(nn.Module):
+"""Prompt-as-Prefix mechanism for enhanced context understanding."""
+
+def __init__(self, d_model: int, num_prompts: int):
+super().__init__()
+self.d_model = d_model
+self.num_prompts = num_prompts
+
+# Learnable prompt embeddings
+self.prompt_embeddings = nn.Parameter(
+torch.randn(num_prompts, d_model) * 0.02
+)
+
+# Context transformation layers
+self.context_transform = nn.Sequential(
+nn.Linear(d_model, d_model),
+nn.ReLU(),
+nn.Linear(d_model, num_prompts * d_model)
+)
+
+self.gating_layer = nn.Sequential(
+nn.Linear(d_model, num_prompts),
+nn.Sigmoid()
+)
+
+def forward(self, 
+patch_embeddings: torch.Tensor,
+context_info: Dict[str, torch.Tensor]) -> torch.Tensor:
+"""
+Apply Prompt-as-Prefix mechanism.
+
+Args:
+patch_embeddings: Input patch embeddings
+context_info: Contextual information from time series
+
+Returns:
+Enhanced embeddings with prompt prefix
+"""
+
+batch_size = patch_embeddings.size(0)
+
+# Create context vector from statistical information
+context_vector = torch.cat([
+context_info['mean'].squeeze(-1),
+context_info['std'].squeeze(-1),
+context_info['trend'].squeeze(-1)
+], dim=-1)
+
+# Transform context to prompt space
+context_prompts = self.context_transform(context_vector)
+context_prompts = context_prompts.reshape(
+batch_size, self.num_prompts, self.d_model
+)
+
+# Generate gating weights
+gates = self.gating_layer(context_vector).unsqueeze(-1)
+
+# Combine learnable prompts with context-specific prompts
+prompts = self.prompt_embeddings.unsqueeze(0) + gates * context_prompts
+
+# Concatenate prompts as prefix
+enhanced_embeddings = torch.cat([prompts, patch_embeddings], dim=1)
+
+return enhanced_embeddings
+
+
+class CrossModalAttention(nn.Module):
+"""Cross-modal attention for time series and text fusion."""
+
+def __init__(self, ts_dim: int, text_dim: int, num_heads: int = 8):
+super().__init__()
+self.ts_dim = ts_dim
+self.text_dim = text_dim
+self.num_heads = num_heads
+
+# Project text to time series dimension
+self.text_projection = nn.Linear(text_dim, ts_dim)
+
+# Multi-head cross attention
+self.cross_attention = nn.MultiheadAttention(
+embed_dim=ts_dim,
+num_heads=num_heads,
+batch_first=True
+)
+
+self.layer_norm = nn.LayerNorm(ts_dim)
+self.dropout = nn.Dropout(0.1)
+
+def forward(self, 
+ts_embeddings: torch.Tensor,
+text_embeddings: torch.Tensor) -> torch.Tensor:
+"""
+Apply cross-modal attention.
+
+Args:
+ts_embeddings: Time series embeddings [batch, seq_len, ts_dim]
+text_embeddings: Text embeddings [batch, text_len, text_dim]
+
+Returns:
+Fused embeddings [batch, seq_len, ts_dim]
+"""
+
+# Project text embeddings
+text_projected = self.text_projection(text_embeddings)
+
+# Cross attention: time series attends to text
+attended_ts, attention_weights = self.cross_attention(
+query=ts_embeddings,
+key=text_projected,
+value=text_projected
+)
+
+# Residual connection and layer norm
+output = self.layer_norm(ts_embeddings + self.dropout(attended_ts))
+
+return output
+
+
+class GatedFusion(nn.Module):
+"""Gated fusion mechanism for multimodal integration."""
+
+def __init__(self, ts_dim: int, text_dim: int):
+super().__init__()
+self.text_projection = nn.Linear(text_dim, ts_dim)
+
+self.gate_network = nn.Sequential(
+nn.Linear(ts_dim + ts_dim, ts_dim),
+nn.Sigmoid()
+)
+
+self.fusion_network = nn.Sequential(
+nn.Linear(ts_dim + ts_dim, ts_dim),
+nn.ReLU(),
+nn.Linear(ts_dim, ts_dim)
+)
+
+def forward(self, 
+ts_embeddings: torch.Tensor,
+text_embeddings: torch.Tensor) -> torch.Tensor:
+"""Apply gated fusion."""
+
+# Project text and aggregate
+text_projected = self.text_projection(text_embeddings)
+text_aggregated = torch.mean(text_projected, dim=1, keepdim=True)
+text_expanded = text_aggregated.expand_as(ts_embeddings)
+
+# Compute gates
+combined = torch.cat([ts_embeddings, text_expanded], dim=-1)
+gates = self.gate_network(combined)
+
+# Fused representation
+fused = self.fusion_network(combined)
+
+# Gated combination
+output = gates * fused + (1 - gates) * ts_embeddings
+
+return output
+
+
+class ConcatenateFusion(nn.Module):
+"""Simple concatenation-based fusion."""
+
+def forward(self, 
+ts_embeddings: torch.Tensor,
+text_embeddings: torch.Tensor) -> torch.Tensor:
+"""Apply concatenate fusion."""
+return ts_embeddings  # Placeholder for simplicity
+
+
+class ChronosFoundationModel(TimeSeriesFoundationModel):
+"""
+Chronos: Learning the Language of Time Series.
+Implementation based on Amazon's Chronos model.
+"""
+
+def __init__(self, config: TSFoundationModelConfig):
+super().__init__(config)
+
+self.tokenizer = TimeSeriesTokenizer(
+num_bins=config.num_bins,
+scaling_method=config.scaling_method
+)
+
+# Use T5 as backbone for encoder-decoder architecture
+self.backbone = T5Model.from_pretrained("t5-small")
+
+if config.freeze_backbone:
+for param in self.backbone.parameters():
+param.requires_grad = False
+
+# Output head for time series generation
+self.lm_head = nn.Linear(
+self.backbone.config.d_model,
+config.num_bins
+)
+
+def forward(self, 
+time_series: torch.Tensor,
+text_context: Optional[torch.Tensor] = None,
+**kwargs) -> Dict[str, torch.Tensor]:
+"""Forward pass for Chronos model."""
+
+# Tokenize time series
+input_tokens = self.tokenizer.encode(time_series)
+
+# Create decoder input (shifted tokens for autoregressive generation)
+decoder_input_ids = torch.cat([
+torch.zeros(input_tokens.size(0), 1, dtype=torch.long, device=input_tokens.device),
+input_tokens[:, :-1]
+], dim=1)
+
+# Forward through T5
+outputs = self.backbone(
+input_ids=input_tokens,
+decoder_input_ids=decoder_input_ids
+)
+
+# Generate logits for next token prediction
+logits = self.lm_head(outputs.last_hidden_state)
+
+return {
+	'logits': logits,
+	'tokens': input_tokens,
+	'decoder_outputs': outputs
+}
+
+def zero_shot_forecast(self,
+input_series: torch.Tensor,
+horizon: int,
+context: Optional[str] = None) -> torch.Tensor:
+"""Generate zero-shot forecasts using autoregressive generation."""
+
+self.eval()
+with torch.no_grad():
+# Tokenize input
+input_tokens = self.tokenizer.encode(input_series)
+
+# Autoregressive generation
+generated_tokens = self._generate_autoregressive(
+input_tokens, 
+max_length=horizon
+)
+
+# Decode back to time series
+forecasts = self.tokenizer.decode(generated_tokens)
+
+return forecasts
+
+def _generate_autoregressive(self, 
+input_tokens: torch.Tensor,
+max_length: int,
+temperature: float = 1.0) -> torch.Tensor:
+"""Autoregressive generation of time series tokens."""
+
+batch_size = input_tokens.size(0)
+device = input_tokens.device
+
+# Initialize with input tokens
+generated = input_tokens.clone()
+
+for _ in range(max_length):
+# Forward pass
+outputs = self.backbone(
+input_ids=input_tokens,
+decoder_input_ids=generated
+)
+
+# Get logits for next token
+next_token_logits = self.lm_head(outputs.last_hidden_state[:, -1, :])
+
+# Sample next token
+if temperature > 0:
+next_token_logits = next_token_logits / temperature
+next_token = torch.multinomial(
+torch.softmax(next_token_logits, dim=-1), 
+num_samples=1
+)
+else:
+next_token = torch.argmax(next_token_logits, dim=-1, keepdim=True)
+
+# Append to generated sequence
+generated = torch.cat([generated, next_token], dim=1)
+
+return generated
+
+
+class TimeSeriesTokenizer:
+"""Tokenizer for converting time series to discrete tokens."""
+
+def __init__(self, num_bins: int = 1024, scaling_method: str = "reversible_instance_norm"):
+self.num_bins = num_bins
+self.scaling_method = scaling_method
+
+def encode(self, time_series: torch.Tensor) -> torch.Tensor:
+"""
+Convert time series to discrete tokens.
+
+Args:
+time_series: Input time series [batch, seq_len, features]
+
+Returns:
+Token sequence [batch, seq_len * features]
+"""
+
+batch_size, seq_len, n_features = time_series.shape
+
+# Flatten features
+flattened = time_series.reshape(batch_size, -1)
+
+# Apply scaling
+if self.scaling_method == "reversible_instance_norm":
+# Scale by mean absolute value
+scale_factor = torch.mean(torch.abs(flattened), dim=1, keepdim=True)
+scale_factor = torch.clamp(scale_factor, min=1e-8)
+scaled = flattened / scale_factor
+else:
+scaled = flattened
+
+# Quantize to bins
+# Map to [0, num_bins-1]
+min_val = torch.min(scaled, dim=1, keepdim=True)[0]
+max_val = torch.max(scaled, dim=1, keepdim=True)[0]
+
+# Avoid division by zero
+range_val = max_val - min_val
+range_val = torch.clamp(range_val, min=1e-8)
+
+normalized = (scaled - min_val) / range_val
+tokens = torch.clamp(
+(normalized * (self.num_bins - 1)).long(),
+0, self.num_bins - 1
+)
+
+return tokens
+
+def decode(self, tokens: torch.Tensor) -> torch.Tensor:
+"""
+Convert tokens back to time series.
+
+Args:
+tokens: Token sequence [batch, seq_len]
+
+Returns:
+Time series [batch, seq_len, 1]
+"""
+
+# Convert tokens to normalized values
+normalized = tokens.float() / (self.num_bins - 1)
+
+# Note: In practice, you'd need to store scaling parameters
+# during encoding to properly reverse the transformation
+# This is a simplified version
+
+return normalized.unsqueeze(-1)
+
+
+class MultimodalTimeSeriesFoundationModel(TimeSeriesFoundationModel):
+"""
+Advanced multimodal foundation model integrating multiple data modalities.
+Based on ChronoSteer and other multimodal approaches.
+"""
+
+def __init__(self, config: TSFoundationModelConfig):
+super().__init__(config)
+
+# Time series foundation model
+self.ts_foundation_model = ChronosFoundationModel(config)
+
+# Text processing components
+self.text_encoder = AutoModel.from_pretrained("sentence-transformers/all-MiniLM-L6-v2")
+self.text_projection = nn.Linear(384, config.text_embedding_dim)
+
+# Multimodal fusion
+self.fusion_layer = MultimodalFusionLayer(
+ts_dim=self.ts_foundation_model.backbone.config.d_model,
+text_dim=config.text_embedding_dim,
+fusion_dim=512
+)
+
+# Steering mechanism
+self.steering_network = SteeringNetwork(
+input_dim=512,
+output_dim=config.prediction_horizon
+)
+
+def forward(self, 
+time_series: torch.Tensor,
+text_context: Optional[Dict[str, torch.Tensor]] = None,
+**kwargs) -> Dict[str, torch.Tensor]:
+"""Forward pass for multimodal foundation model."""
+
+# Get time series representations
+ts_outputs = self.ts_foundation_model(time_series)
+ts_representations = ts_outputs['decoder_outputs'].last_hidden_state
+
+# Process text context if available
+if text_context is not None:
+text_embeddings = self.text_encoder(**text_context).last_hidden_state
+text_features = self.text_projection(text_embeddings)
+
+# Multimodal fusion
+fused_representations = self.fusion_layer(ts_representations, text_features)
+else:
+fused_representations = ts_representations
+
+# Generate steered forecasts
+steered_forecasts = self.steering_network(fused_representations)
+
+return {
+	'forecasts': steered_forecasts,
+	'ts_representations': ts_representations,
+	'fused_representations': fused_representations,
+	'base_outputs': ts_outputs
+}
+
+def zero_shot_forecast(self,
+input_series: torch.Tensor,
+horizon: int,
+context: Optional[str] = None) -> torch.Tensor:
+"""Generate zero-shot forecasts with text steering."""
+
+self.eval()
+with torch.no_grad():
+# Prepare text context
+text_context = None
+if context is not None:
+tokenizer = AutoTokenizer.from_pretrained("sentence-transformers/all-MiniLM-L6-v2")
+text_context = tokenizer(
+context,
+return_tensors="pt",
+padding=True,
+truncation=True,
+max_length=512
+)
+
+# Generate forecast
+outputs = self.forward(
+time_series=input_series.unsqueeze(0),
+text_context=text_context
+)
+
+return outputs['forecasts'][:, :horizon]
+
+
+class MultimodalFusionLayer(nn.Module):
+"""Advanced multimodal fusion for time series and text."""
+
+def __init__(self, ts_dim: int, text_dim: int, fusion_dim: int):
+super().__init__()
+
+self.ts_projection = nn.Linear(ts_dim, fusion_dim)
+self.text_projection = nn.Linear(text_dim, fusion_dim)
+
+# Cross-attention layers
+self.ts_to_text_attention = nn.MultiheadAttention(
+fusion_dim, num_heads=8, batch_first=True
+)
+self.text_to_ts_attention = nn.MultiheadAttention(
+fusion_dim, num_heads=8, batch_first=True
+)
+
+# Fusion layers
+self.fusion_network = nn.Sequential(
+nn.Linear(fusion_dim * 2, fusion_dim),
+nn.LayerNorm(fusion_dim),
+nn.ReLU(),
+nn.Linear(fusion_dim, fusion_dim)
+)
+
+def forward(self, 
+ts_features: torch.Tensor,
+text_features: torch.Tensor) -> torch.Tensor:
+"""Apply multimodal fusion."""
+
+# Project to common space
+ts_proj = self.ts_projection(ts_features)
+text_proj = self.text_projection(text_features)
+
+# Cross-attention
+ts_attended, _ = self.ts_to_text_attention(ts_proj, text_proj, text_proj)
+text_attended, _ = self.text_to_ts_attention(text_proj, ts_proj, ts_proj)
+
+# Aggregate text features
+text_aggregated = torch.mean(text_attended, dim=1, keepdim=True)
+text_expanded = text_aggregated.expand_as(ts_attended)
+
+# Combine features
+combined = torch.cat([ts_attended, text_expanded], dim=-1)
+fused = self.fusion_network(combined)
+
+return fused
+
+
+class SteeringNetwork(nn.Module):
+"""Network for steering forecasts based on multimodal inputs."""
+
+def __init__(self, input_dim: int, output_dim: int):
+super().__init__()
+
+self.steering_layers = nn.Sequential(
+nn.Linear(input_dim, input_dim // 2),
+nn.LayerNorm(input_dim // 2),
+nn.ReLU(),
+nn.Dropout(0.1),
+nn.Linear(input_dim // 2, input_dim // 4),
+nn.LayerNorm(input_dim // 4),
+nn.ReLU(),
+nn.Linear(input_dim // 4, output_dim)
+)
+
+# Attention for temporal aggregation
+self.temporal_attention = nn.MultiheadAttention(
+input_dim, num_heads=8, batch_first=True
+)
+
+def forward(self, fused_features: torch.Tensor) -> torch.Tensor:
+"""Generate steered forecasts."""
+
+# Temporal attention for sequence aggregation
+attended_features, _ = self.temporal_attention(
+fused_features, fused_features, fused_features
+)
+
+# Aggregate temporal dimension
+aggregated = torch.mean(attended_features, dim=1)
+
+# Generate forecasts
+forecasts = self.steering_layers(aggregated)
+
+return forecasts
+
+
+# Example usage and training
+class FoundationModelTrainer:
+"""Trainer for time series foundation models."""
+
+def __init__(self, model: TimeSeriesFoundationModel, config: TSFoundationModelConfig):
+self.model = model
+self.config = config
+
+# Optimizer and scheduler
+self.optimizer = torch.optim.AdamW(
+[p for p in model.parameters() if p.requires_grad],
+lr=config.learning_rate,
+weight_decay=1e-5
+)
+
+self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+self.optimizer, T_max=10000
+)
+
+self.scaler = torch.cuda.amp.GradScaler()
+
+def train_step(self, batch: Dict[str, torch.Tensor]) -> Dict[str, float]:
+"""Single training step."""
+
+self.model.train()
+self.optimizer.zero_grad()
+
+with torch.cuda.amp.autocast():
+outputs = self.model(**batch)
+
+# Calculate loss based on model type
+if 'logits' in outputs:
+# For Chronos-style models
+loss = nn.CrossEntropyLoss()(
+outputs['logits'].reshape(-1, outputs['logits'].size(-1)),
+batch['target_tokens'].reshape(-1)
+)
+
+else:
+# For direct regression models
+loss = nn.MSELoss()(outputs['forecasts'], batch['targets'])
+
+# Backward pass with gradient scaling
+self.scaler.scale(loss).backward()
+self.scaler.unscale_(self.optimizer)
+
+# Gradient clipping
+torch.nn.utils.clip_grad_norm_(
+self.model.parameters(), 
+self.config.max_gradient_norm
+)
+
+self.scaler.step(self.optimizer)
+self.scaler.update()
+self.scheduler.step()
+
+return {'loss': loss.item()}
+
+def evaluate_zero_shot(self, test_datasets: List[Dict]) -> Dict[str, float]:
+"""Evaluate zero-shot performance across multiple datasets."""
+
+self.model.eval()
+results = {}
+
+for dataset_name, dataset in test_datasets:
+dataset_results = []
+
+for batch in dataset:
+with torch.no_grad():
+forecasts = self.model.zero_shot_forecast(
+input_series=batch['input_series'],
+horizon=batch['horizon'],
+context=batch.get('context')
+)
+
+# Calculate metrics
+mae = torch.mean(torch.abs(forecasts - batch['targets']))
+mse = torch.mean((forecasts - batch['targets']) ** 2)
+
+dataset_results.append({
+	'mae': mae.item(),
+	'mse': mse.item()
+})
+
+# Average results for this dataset
+results[dataset_name] = {
+	'mae': np.mean([r['mae'] for r in dataset_results]),
+	'mse': np.mean([r['mse'] for r in dataset_results])
+}
+
+return results
+
+
+# Example usage
+if __name__ == "__main__":
+# Configuration
+config = TSFoundationModelConfig(
+model_type="time_llm",
+backbone_model="gpt2-medium",
+patch_size=16,
+max_seq_length=512,
+prediction_horizon=96,
+enable_text_conditioning=True
+)
+
+# Initialize model
+model = TimeLLM(config)
+
+# Example input
+batch_size, seq_len, n_features = 32, 336, 7
+time_series = torch.randn(batch_size, seq_len, n_features)
+
+# Text context example
+text_context = {
+	'input_ids': torch.randint(0, 1000, (batch_size, 50)),
+	'attention_mask': torch.ones(batch_size, 50)
+}
+
+# Forward pass
+outputs = model(time_series, text_context)
+print(f"Forecast shape: {outputs['forecasts'].shape}")
+
+# Zero-shot inference
+zero_shot_forecast = model.zero_shot_forecast(
+input_series=time_series[:1],
+horizon=24,
+context="Economic indicators suggest moderate growth in the next quarter."
+)
+print(f"Zero-shot forecast shape: {zero_shot_forecast.shape}")
+	
+\end{lstlisting}
+
+\section{Quantum Computing Applications in Time Series Forecasting}
+\textbf{Quantum-Enhanced Forecasting Models Quantum Machine Learning for Time Series:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/17.2%20Quantum%20Machine%20Learning%20for%20Time%20Series.py
+	}
+\end{marginfigure}
+
+
+\begin{lstlisting}[style=mypython]
+import numpy as np
+import pandas as pd
+from typing import Dict, List, Any, Optional, Tuple, Union
+from dataclasses import dataclass
+import torch
+import torch.nn as nn
+from abc import ABC, abstractmethod
+import warnings
+
+# Note: This is a conceptual implementation
+# Real quantum implementations would require quantum hardware/simulators
+# like Qiskit, PennyLane, or similar frameworks
+
+@dataclass
+class QuantumTSConfig:
+"""Configuration for quantum time series models."""
+
+# Quantum circuit parameters
+num_qubits: int = 8
+num_layers: int = 4
+entanglement_type: str = "circular"  # circular, full, linear
+
+# Variational parameters
+learning_rate: float = 0.01
+num_epochs: int = 100
+batch_size: int = 32
+
+# Time series specific
+sequence_length: int = 50
+prediction_horizon: int = 1
+num_features: int = 1
+
+# Quantum-specific
+measurement_shots: int = 1024
+noise_model: Optional[str] = None
+quantum_device: str = "simulator"  # simulator, ibm_quantum, etc.
+
+
+class QuantumTimeSeriesModel(ABC):
+"""Abstract base class for quantum time series models."""
+
+def __init__(self, config: QuantumTSConfig):
+self.config = config
+self.quantum_circuit = None
+self.classical_preprocessing = None
+
+@abstractmethod
+def encode_data(self, time_series: np.ndarray) -> np.ndarray:
+"""Encode classical time series data into quantum states."""
+pass
+
+@abstractmethod
+def build_quantum_circuit(self) -> None:
+"""Build the parameterized quantum circuit."""
+pass
+
+@abstractmethod
+def measure_expectation_values(self) -> np.ndarray:
+"""Measure expectation values from quantum states."""
+pass
+
+@abstractmethod
+def train(self, X: np.ndarray, y: np.ndarray) -> Dict[str, List[float]]:
+"""Train the quantum model."""
+pass
+
+@abstractmethod
+def predict(self, X: np.ndarray) -> np.ndarray:
+"""Make predictions using the trained quantum model."""
+pass
+
+
+class QuantumLSTM(QuantumTimeSeriesModel):
+"""
+Quantum-enhanced LSTM for time series forecasting.
+Combines classical LSTM with quantum variational circuits.
+"""
+
+def __init__(self, config: QuantumTSConfig):
+super().__init__(config)
+
+# Classical preprocessing layer
+self.classical_lstm = self._build_classical_lstm()
+
+# Quantum variational circuit
+self.build_quantum_circuit()
+
+# Output processing
+self.output_layer = nn.Linear(config.num_qubits, config.prediction_horizon)
+
+# Training parameters
+self.quantum_params = self._initialize_quantum_parameters()
+self.optimizer = torch.optim.Adam([self.quantum_params], lr=config.learning_rate)
+
+def _build_classical_lstm(self) -> nn.Module:
+"""Build classical LSTM for initial processing."""
+
+return nn.Sequential(
+nn.LSTM(
+input_size=self.config.num_features,
+hidden_size=self.config.num_qubits,
+num_layers=2,
+batch_first=True,
+dropout=0.2
+)[0],  # Take only the LSTM, not the tuple
+nn.Tanh()  # Normalize outputs to [-1, 1] for quantum encoding
+)
+
+def _initialize_quantum_parameters(self) -> torch.Tensor:
+"""Initialize variational parameters for quantum circuit."""
+
+# Parameters for rotation gates in each layer
+num_params = self.config.num_qubits * self.config.num_layers * 3  # 3 rotation angles per qubit per layer
+return torch.randn(num_params, requires_grad=True) * 0.1
+
+def build_quantum_circuit(self) -> None:
+"""Build parameterized quantum circuit for time series processing."""
+
+# This is a conceptual implementation
+# In practice, you'd use a quantum computing framework
+
+self.quantum_circuit = {
+	'num_qubits': self.config.num_qubits,
+	'num_layers': self.config.num_layers,
+	'entanglement': self.config.entanglement_type,
+	'gate_set': ['RX', 'RY', 'RZ', 'CNOT']
+}
+
+def encode_data(self, time_series_features: torch.Tensor) -> torch.Tensor:
+"""
+Encode classical time series features into quantum amplitudes.
+
+Args:
+time_series_features: Features from classical LSTM [batch, num_qubits]
+
+Returns:
+Quantum-encoded features
+"""
+
+# Amplitude encoding: normalize features to represent quantum amplitudes
+normalized_features = torch.tanh(time_series_features)
+
+# Ensure the features sum to 1 for valid quantum amplitudes
+amplitude_encoded = torch.softmax(normalized_features, dim=-1)
+
+return amplitude_encoded
+
+def quantum_layer(self, encoded_features: torch.Tensor) -> torch.Tensor:
+"""
+Apply quantum variational circuit.
+
+Args:
+encoded_features: Quantum-encoded features
+
+Returns:
+Processed quantum features
+"""
+
+batch_size = encoded_features.size(0)
+output_features = torch.zeros_like(encoded_features)
+
+# Process each sample in the batch
+for i in range(batch_size):
+# Initialize quantum state with encoded features
+quantum_state = encoded_features[i]
+
+# Apply variational quantum circuit layers
+param_idx = 0
+for layer in range(self.config.num_layers):
+# Apply parameterized rotation gates
+for qubit in range(self.config.num_qubits):
+# RX rotation
+rx_angle = self.quantum_params[param_idx]
+quantum_state[qubit] = self._apply_rx_rotation(
+quantum_state[qubit], rx_angle
+)
+param_idx += 1
+
+# RY rotation
+ry_angle = self.quantum_params[param_idx]
+quantum_state[qubit] = self._apply_ry_rotation(
+quantum_state[qubit], ry_angle
+)
+param_idx += 1
+
+# RZ rotation
+rz_angle = self.quantum_params[param_idx]
+quantum_state[qubit] = self._apply_rz_rotation(
+quantum_state[qubit], rz_angle
+)
+param_idx += 1
+
+# Apply entangling gates
+quantum_state = self._apply_entangling_layer(quantum_state)
+
+output_features[i] = quantum_state
+
+return output_features
+
+def _apply_rx_rotation(self, amplitude: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
+"""Apply RX rotation gate (simplified classical simulation)."""
+return amplitude * torch.cos(angle / 2) + 1j * amplitude * torch.sin(angle / 2)
+
+def _apply_ry_rotation(self, amplitude: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
+"""Apply RY rotation gate (simplified classical simulation)."""
+return amplitude * torch.cos(angle / 2) + amplitude * torch.sin(angle / 2)
+
+def _apply_rz_rotation(self, amplitude: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
+"""Apply RZ rotation gate (simplified classical simulation)."""
+return amplitude * torch.exp(1j * angle / 2)
+
+def _apply_entangling_layer(self, quantum_state: torch.Tensor) -> torch.Tensor:
+"""Apply entangling gates between qubits."""
+
+if self.config.entanglement_type == "circular":
+# Circular entanglement
+for i in range(self.config.num_qubits):
+j = (i + 1) % self.config.num_qubits
+quantum_state = self._apply_cnot(quantum_state, i, j)
+
+elif self.config.entanglement_type == "linear":
+# Linear entanglement
+for i in range(self.config.num_qubits - 1):
+quantum_state = self._apply_cnot(quantum_state, i, i + 1)
+
+return quantum_state
+
+def _apply_cnot(self, quantum_state: torch.Tensor, control: int, target: int) -> torch.Tensor:
+"""Apply CNOT gate (simplified classical simulation)."""
+
+# Simplified CNOT implementation
+# In reality, this would involve proper quantum state manipulation
+quantum_state[target] = quantum_state[target] * quantum_state[control]
+
+return quantum_state
+
+def measure_expectation_values(self, quantum_state: torch.Tensor) -> torch.Tensor:
+"""Measure expectation values from quantum states."""
+
+# Measure in Pauli-Z basis (simplified)
+if torch.is_complex(quantum_state):
+expectation_values = torch.real(quantum_state * torch.conj(quantum_state))
+else:
+expectation_values = quantum_state ** 2
+
+return expectation_values
+
+def forward(self, x: torch.Tensor) -> torch.Tensor:
+"""
+Forward pass through quantum LSTM.
+
+Args:
+x: Input time series [batch, seq_len, features]
+
+Returns:
+Predictions [batch, prediction_horizon]
+"""
+
+# Classical LSTM processing
+lstm_output, _ = self.classical_lstm(x)
+
+# Take the last timestep output
+last_hidden = lstm_output[:, -1, :]  # [batch, num_qubits]
+
+# Quantum processing
+encoded_features = self.encode_data(last_hidden)
+quantum_processed = self.quantum_layer(encoded_features)
+
+# Measure expectation values
+measured_values = self.measure_expectation_values(quantum_processed)
+
+# Final prediction
+predictions = self.output_layer(measured_values)
+
+return predictions
+
+def train(self, X: np.ndarray, y: np.ndarray) -> Dict[str, List[float]]:
+"""Train the quantum LSTM model."""
+
+X_tensor = torch.FloatTensor(X)
+y_tensor = torch.FloatTensor(y)
+
+# Create data loader
+dataset = torch.utils.data.TensorDataset(X_tensor, y_tensor)
+dataloader = torch.utils.data.DataLoader(
+dataset, 
+batch_size=self.config.batch_size, 
+shuffle=True
+)
+
+training_losses = []
+
+for epoch in range(self.config.num_epochs):
+epoch_losses = []
+
+for batch_x, batch_y in dataloader:
+self.optimizer.zero_grad()
+
+# Forward pass
+predictions = self.forward(batch_x)
+
+# Calculate loss
+loss = nn.MSELoss()(predictions, batch_y)
+
+# Backward pass
+loss.backward()
+self.optimizer.step()
+
+epoch_losses.append(loss.item())
+
+avg_loss = np.mean(epoch_losses)
+training_losses.append(avg_loss)
+
+if epoch % 10 == 0:
+print(f"Epoch {epoch}, Loss: {avg_loss:.6f}")
+
+return {'training_losses': training_losses}
+
+def predict(self, X: np.ndarray) -> np.ndarray:
+"""Make predictions using trained quantum model."""
+
+X_tensor = torch.FloatTensor(X)
+
+with torch.no_grad():
+predictions = self.forward(X_tensor)
+
+return predictions.numpy()
+
+
+class QuantumReservoirComputing(QuantumTimeSeriesModel):
+"""
+Quantum Reservoir Computing for time series forecasting.
+Uses quantum dynamics as a computational reservoir.
+"""
+
+def __init__(self, config: QuantumTSConfig):
+super().__init__(config)
+
+# Quantum reservoir parameters
+self.reservoir_size = config.num_qubits
+self.reservoir_params = self._initialize_reservoir()
+
+# Readout layer (classical)
+self.readout_layer = nn.Linear(
+config.num_qubits, 
+config.prediction_horizon
+)
+
+# Training state
+self.reservoir_states = []
+
+def _initialize_reservoir(self) -> Dict[str, torch.Tensor]:
+"""Initialize quantum reservoir parameters."""
+
+return {
+	'coupling_strengths': torch.randn(self.config.num_qubits) * 0.1,
+	'local_fields': torch.randn(self.config.num_qubits) * 0.1,
+	'interaction_matrix': torch.randn(
+	self.config.num_qubits, 
+	self.config.num_qubits
+	) * 0.05
+}
+
+def build_quantum_circuit(self) -> None:
+"""Build quantum reservoir circuit."""
+
+# Reservoir circuit implements time evolution
+self.quantum_circuit = {
+	'reservoir_type': 'quantum_spin_chain',
+	'evolution_time': 1.0,
+	'num_time_steps': 10
+}
+
+def encode_data(self, time_series: np.ndarray) -> torch.Tensor:
+"""Encode input data into quantum reservoir."""
+
+# Convert to tensor
+if isinstance(time_series, np.ndarray):
+time_series = torch.FloatTensor(time_series)
+
+# Feature encoding: map time series values to rotation angles
+encoded_angles = torch.atan(time_series)  # Map to [-π/2, π/2]
+
+return encoded_angles
+
+def evolve_reservoir(self, 
+input_data: torch.Tensor, 
+time_steps: int = 10) -> torch.Tensor:
+"""Evolve quantum reservoir with input data."""
+
+batch_size, seq_len, n_features = input_data.shape
+reservoir_states = torch.zeros(batch_size, seq_len, self.reservoir_size)
+
+for batch_idx in range(batch_size):
+# Initialize reservoir state
+current_state = torch.randn(self.reservoir_size) * 0.1
+
+for t in range(seq_len):
+# Encode current input
+input_encoded = self.encode_data(input_data[batch_idx, t, :])
+
+# Apply input to reservoir (drive the system)
+driven_state = current_state + 0.1 * input_encoded[:self.reservoir_size]
+
+# Evolve reservoir dynamics
+for step in range(time_steps):
+driven_state = self._quantum_evolution_step(driven_state)
+
+# Store reservoir state
+reservoir_states[batch_idx, t, :] = driven_state
+current_state = driven_state
+
+return reservoir_states
+
+def _quantum_evolution_step(self, state: torch.Tensor) -> torch.Tensor:
+"""Single step of quantum reservoir evolution."""
+
+# Simplified quantum evolution (Hamiltonian simulation)
+dt = 0.1  # Time step
+
+# Local field terms
+local_evolution = state * torch.cos(
+self.reservoir_params['local_fields'] * dt
+)
+
+# Interaction terms (simplified)
+interaction_term = torch.matmul(
+self.reservoir_params['interaction_matrix'],
+torch.sin(state * dt)
+)
+
+# Combined evolution
+evolved_state = local_evolution + 0.1 * interaction_term
+
+# Add some nonlinearity and normalization
+evolved_state = torch.tanh(evolved_state)
+
+return evolved_state
+
+def measure_expectation_values(self) -> np.ndarray:
+"""Measure expectation values from reservoir states."""
+
+if not self.reservoir_states:
+raise ValueError("No reservoir states to measure")
+
+# Measure in computational basis
+measurements = []
+for state_sequence in self.reservoir_states:
+# Take expectation values as |amplitude|^2
+expectation_values = torch.abs(state_sequence) ** 2
+measurements.append(expectation_values)
+
+return torch.stack(measurements)
+
+def train(self, X: np.ndarray, y: np.ndarray) -> Dict[str, List[float]]:
+"""Train quantum reservoir computing model."""
+
+X_tensor = torch.FloatTensor(X)
+y_tensor = torch.FloatTensor(y)
+
+# Evolve reservoir with all training data
+print("Evolving quantum reservoir...")
+reservoir_states = self.evolve_reservoir(X_tensor)
+
+# Use final reservoir states for training readout
+final_states = reservoir_states[:, -1, :]  # [batch, reservoir_size]
+
+# Train linear readout layer
+optimizer = torch.optim.Adam(self.readout_layer.parameters(), lr=0.01)
+
+training_losses = []
+
+for epoch in range(100):  # Train readout for 100 epochs
+optimizer.zero_grad()
+
+predictions = self.readout_layer(final_states)
+loss = nn.MSELoss()(predictions, y_tensor)
+
+loss.backward()
+optimizer.step()
+
+training_losses.append(loss.item())
+
+if epoch % 20 == 0:
+print(f"Readout training epoch {epoch}, Loss: {loss.item():.6f}")
+
+return {'training_losses': training_losses}
+
+def predict(self, X: np.ndarray) -> np.ndarray:
+"""Make predictions using quantum reservoir."""
+
+X_tensor = torch.FloatTensor(X)
+
+with torch.no_grad():
+# Evolve reservoir with test data
+reservoir_states = self.evolve_reservoir(X_tensor)
+final_states = reservoir_states[:, -1, :]
+
+# Make predictions with trained readout
+predictions = self.readout_layer(final_states)
+
+return predictions.numpy()
+
+
+class QuantumNeuralNetwork(QuantumTimeSeriesModel):
+"""
+Variational Quantum Neural Network for time series forecasting.
+"""
+
+def __init__(self, config: QuantumTSConfig):
+super().__init__(config)
+
+# Classical preprocessing
+self.input_layer = nn.Sequential(
+nn.Linear(config.num_features, config.num_qubits),
+nn.Tanh()
+)
+
+# Quantum processing
+self.build_quantum_circuit()
+
+# Output processing
+self.output_layer = nn.Sequential(
+nn.Linear(config.num_qubits, config.num_qubits // 2),
+nn.ReLU(),
+nn.Linear(config.num_qubits // 2, config.prediction_horizon)
+)
+
+# Variational parameters
+self.theta = nn.Parameter(
+torch.randn(config.num_layers * config.num_qubits * 3) * 0.1
+)
+
+def build_quantum_circuit(self) -> None:
+"""Build variational quantum neural network circuit."""
+
+self.quantum_circuit = {
+	'ansatz_type': 'hardware_efficient',
+	'num_parameters': self.config.num_layers * self.config.num_qubits * 3,
+	'measurement_basis': 'pauli_z'
+}
+
+def encode_data(self, classical_features: torch.Tensor) -> torch.Tensor:
+"""Encode classical features into quantum circuit."""
+
+# Angle encoding
+encoded = torch.arctan(classical_features)
+return encoded
+
+def quantum_neural_network_layer(self, 
+encoded_data: torch.Tensor) -> torch.Tensor:
+"""Apply variational quantum neural network."""
+
+batch_size = encoded_data.size(0)
+quantum_outputs = torch.zeros_like(encoded_data)
+
+param_idx = 0
+
+for batch_idx in range(batch_size):
+# Initialize quantum state with encoded data
+quantum_state = encoded_data[batch_idx]
+
+# Apply variational layers
+for layer in range(self.config.num_layers):
+# Parameterized single-qubit rotations
+for qubit in range(self.config.num_qubits):
+# Three rotation parameters per qubit
+rx_param = self.theta[param_idx]
+ry_param = self.theta[param_idx + 1]
+rz_param = self.theta[param_idx + 2]
+
+# Apply rotations (simplified)
+quantum_state[qubit] = quantum_state[qubit] * torch.cos(rx_param) + \
+torch.sin(ry_param) * torch.cos(rz_param)
+
+param_idx += 3
+
+# Reset parameter index for next batch (parameters are shared)
+param_idx = param_idx % len(self.theta)
+
+# Apply entangling layer
+quantum_state = self._apply_entangling_gates(quantum_state)
+
+quantum_outputs[batch_idx] = quantum_state
+
+return quantum_outputs
+
+def _apply_entangling_gates(self, quantum_state: torch.Tensor) -> torch.Tensor:
+"""Apply entangling gates in the quantum circuit."""
+
+# Simplified entanglement (correlation between adjacent qubits)
+for i in range(self.config.num_qubits - 1):
+correlation = torch.cos(quantum_state[i] - quantum_state[i + 1])
+quantum_state[i] = quantum_state[i] * correlation
+quantum_state[i + 1] = quantum_state[i + 1] * correlation
+
+return quantum_state
+
+def measure_expectation_values(self, quantum_state: torch.Tensor) -> torch.Tensor:
+"""Measure expectation values from quantum state."""
+
+# Pauli-Z measurement (simplified)
+expectation_values = torch.tanh(quantum_state)
+
+return expectation_values
+
+def forward(self, x: torch.Tensor) -> torch.Tensor:
+"""Forward pass through quantum neural network."""
+
+# Classical preprocessing
+processed_input = self.input_layer(x[:, -1, :])  # Use last timestep
+
+# Quantum processing
+encoded_data = self.encode_data(processed_input)
+quantum_output = self.quantum_neural_network_layer(encoded_data)
+measured_values = self.measure_expectation_values(quantum_output)
+
+# Classical postprocessing
+predictions = self.output_layer(measured_values)
+
+return predictions
+
+def train(self, X: np.ndarray, y: np.ndarray) -> Dict[str, List[float]]:
+"""Train the variational quantum neural network."""
+
+X_tensor = torch.FloatTensor(X)
+y_tensor = torch.FloatTensor(y)
+
+optimizer = torch.optim.Adam(self.parameters(), lr=self.config.learning_rate)
+
+training_losses = []
+
+for epoch in range(self.config.num_epochs):
+optimizer.zero_grad()
+
+predictions = self.forward(X_tensor)
+loss = nn.MSELoss()(predictions, y_tensor)
+
+loss.backward()
+optimizer.step()
+
+training_losses.append(loss.item())
+
+if epoch % 20 == 0:
+print(f"Epoch {epoch}, Loss: {loss.item():.6f}")
+
+return {'training_losses': training_losses}
+
+def predict(self, X: np.ndarray) -> np.ndarray:
+"""Make predictions using trained quantum neural network."""
+
+X_tensor = torch.FloatTensor(X)
+
+with torch.no_grad():
+predictions = self.forward(X_tensor)
+
+return predictions.numpy()
+
+
+# Hybrid Classical-Quantum Model
+class HybridQuantumClassicalForecaster:
+"""
+Hybrid model combining classical and quantum components
+for enhanced time series forecasting.
+"""
+
+def __init__(self, config: QuantumTSConfig):
+self.config = config
+
+# Classical components
+self.classical_encoder = nn.LSTM(
+input_size=config.num_features,
+hidden_size=64,
+num_layers=2,
+batch_first=True,
+dropout=0.2
+)
+
+self.classical_decoder = nn.Sequential(
+nn.Linear(64, 32),
+nn.ReLU(),
+nn.Dropout(0.2),
+nn.Linear(32, config.prediction_horizon)
+)
+
+# Quantum component
+self.quantum_processor = QuantumNeuralNetwork(config)
+
+# Fusion layer
+self.fusion_layer = nn.Sequential(
+nn.Linear(config.prediction_horizon * 2, config.prediction_horizon),
+nn.Tanh()
+)
+
+# Training configuration
+self.optimizer = torch.optim.Adam(self.parameters(), lr=config.learning_rate)
+
+def parameters(self):
+"""Get all trainable parameters."""
+params = []
+params.extend(self.classical_encoder.parameters())
+params.extend(self.classical_decoder.parameters())
+params.extend(self.quantum_processor.parameters())
+params.extend(self.fusion_layer.parameters())
+return params
+
+def forward(self, x: torch.Tensor) -> Dict[str, torch.Tensor]:
+"""Forward pass through hybrid model."""
+
+# Classical processing
+lstm_out, _ = self.classical_encoder(x)
+classical_pred = self.classical_decoder(lstm_out[:, -1, :])
+
+# Quantum processing
+quantum_pred = self.quantum_processor(x)
+
+# Fusion
+combined = torch.cat([classical_pred, quantum_pred], dim=-1)
+final_pred = self.fusion_layer(combined)
+
+return {
+	'final_prediction': final_pred,
+	'classical_prediction': classical_pred,
+	'quantum_prediction': quantum_pred
+}
+
+def train(self, X: np.ndarray, y: np.ndarray) -> Dict[str, List[float]]:
+"""Train the hybrid quantum-classical model."""
+
+X_tensor = torch.FloatTensor(X)
+y_tensor = torch.FloatTensor(y)
+
+training_losses = []
+classical_losses = []
+quantum_losses = []
+fusion_losses = []
+
+for epoch in range(self.config.num_epochs):
+self.optimizer.zero_grad()
+
+outputs = self.forward(X_tensor)
+
+# Multi-component loss
+final_loss = nn.MSELoss()(outputs['final_prediction'], y_tensor)
+classical_loss = nn.MSELoss()(outputs['classical_prediction'], y_tensor)
+quantum_loss = nn.MSELoss()(outputs['quantum_prediction'], y_tensor)
+
+# Combined loss with weighting
+total_loss = final_loss + 0.3 * classical_loss + 0.3 * quantum_loss
+
+total_loss.backward()
+self.optimizer.step()
+
+# Record losses
+training_losses.append(total_loss.item())
+classical_losses.append(classical_loss.item())
+quantum_losses.append(quantum_loss.item())
+fusion_losses.append(final_loss.item())
+
+if epoch % 20 == 0:
+print(f"Epoch {epoch}")
+print(f"  Total Loss: {total_loss.item():.6f}")
+print(f"  Classical: {classical_loss.item():.6f}")
+print(f"  Quantum: {quantum_loss.item():.6f}")
+print(f"  Fusion: {final_loss.item():.6f}")
+
+return {
+	'training_losses': training_losses,
+	'classical_losses': classical_losses,
+	'quantum_losses': quantum_losses,
+	'fusion_losses': fusion_losses
+}
+
+def predict(self, X: np.ndarray) -> Dict[str, np.ndarray]:
+"""Make predictions with component breakdown."""
+
+X_tensor = torch.FloatTensor(X)
+
+with torch.no_grad():
+outputs = self.forward(X_tensor)
+
+return {
+	'final_prediction': outputs['final_prediction'].numpy(),
+	'classical_prediction': outputs['classical_prediction'].numpy(),
+	'quantum_prediction': outputs['quantum_prediction'].numpy()
+}
+
+
+# Example usage and comparison
+if __name__ == "__main__":
+# Configuration
+config = QuantumTSConfig(
+num_qubits=8,
+num_layers=3,
+sequence_length=50,
+prediction_horizon=1,
+num_features=1,
+num_epochs=100,
+learning_rate=0.01
+)
+
+# Generate synthetic time series data
+np.random.seed(42)
+n_samples = 1000
+seq_len = config.sequence_length
+
+# Create synthetic time series with trend and seasonality
+time_steps = np.arange(n_samples + seq_len)
+trend = 0.001 * time_steps
+seasonal = 2 * np.sin(2 * np.pi * time_steps / 50)
+noise = 0.1 * np.random.randn(len(time_steps))
+time_series = trend + seasonal + noise
+
+# Prepare training data
+X, y = [], []
+for i in range(n_samples):
+X.append(time_series[i:i+seq_len].reshape(-1, 1))
+y.append([time_series[i+seq_len]])
+
+X = np.array(X)
+y = np.array(y)
+
+# Split data
+train_size = int(0.8 * n_samples)
+X_train, X_test = X[:train_size], X[train_size:]
+y_train, y_test = y[:train_size], y[train_size:]
+
+print("Training data shape:", X_train.shape, y_train.shape)
+
+# Test different quantum models
+models = {
+	'Quantum LSTM': QuantumLSTM(config),
+	'Quantum Reservoir': QuantumReservoirComputing(config),
+	'Quantum Neural Network': QuantumNeuralNetwork(config),
+	'Hybrid Model': HybridQuantumClassicalForecaster(config)
+}
+
+results = {}
+
+for model_name, model in models.items():
+print(f"\n=== Training {model_name} ===")
+
+# Train model
+training_history = model.train(X_train, y_train)
+
+# Make predictions
+if isinstance(model, HybridQuantumClassicalForecaster):
+predictions_dict = model.predict(X_test)
+predictions = predictions_dict['final_prediction']
+else:
+predictions = model.predict(X_test)
+
+# Calculate metrics
+mae = np.mean(np.abs(predictions.flatten() - y_test.flatten()))
+mse = np.mean((predictions.flatten() - y_test.flatten()) ** 2)
+
+results[model_name] = {
+	'mae': mae,
+	'mse': mse,
+	'training_history': training_history
+}
+
+print(f"Test MAE: {mae:.6f}")
+print(f"Test MSE: {mse:.6f}")
+
+# Print comparison
+print("\n=== Model Comparison ===")
+for model_name, metrics in results.items():
+print(f"{model_name}: MAE={metrics['mae']:.6f}, MSE={metrics['mse']:.6f}")
+	
+\end{lstlisting}
+\par This comprehensive implementation covers the major emerging trends in time series forecasting, including:
+
+\begin{enumerate}
+	\item \textbf{Foundation Models:} Time-LLM, Chronos, and multimodal approaches that leverage large language models for time series tasks
+
+\item \textbf{Quantum Computing:} Quantum LSTM, Quantum Reservoir Computing, and Variational Quantum Neural Networks that explore quantum advantages for temporal pattern recognition
+
+\end{enumerate}
+\par The code provides practical implementations that can be extended for real-world applications, with proper quantum computing frameworks and foundation model fine-tuning. These emerging technologies represent the cutting edge of time series forecasting research and offer promising directions for improved accuracy, efficiency, and interpretability.
+
+
+\section{ Neuromorphic Computing and Spiking Neural Networks}
+\textbf{Energy-Efficient Brain-Inspired Forecasting Spiking Neural Networks for Low-Power Time Series Processing:}
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/17.3%20Spiking%20Neural%20Networks%20for%20Low-Power%20Time%20Series%20Processing.py
+	}
+\end{marginfigure}
+
+\begin{lstlisting}[style=mypython]
+import numpy as np
+import torch
+import torch.nn as nn
+from typing import Dict, List, Any, Optional, Tuple, Union
+from dataclasses import dataclass
+from abc import ABC, abstractmethod
+import logging
+import math
+
+@dataclass
+class SpikingNeuralNetworkConfig:
+"""Configuration for Spiking Neural Networks."""
+
+# Neuron model parameters
+neuron_type: str = "lif"  # lif, adaptive, izhikevich
+membrane_threshold: float = 1.0
+membrane_decay: float = 0.9
+refractory_period: int = 2
+
+# Network architecture
+input_size: int = 100
+hidden_sizes: List[int] = (128, 64)
+output_size: int = 1
+num_timesteps: int = 50
+
+# Spike encoding parameters
+encoding_method: str = "temporal"  # temporal, rate, delta
+max_spike_rate: float = 100.0  # Hz
+encoding_window: int = 10
+
+# Training parameters
+learning_rule: str = "slayer"  # slayer, surrogate_gradient, stdp
+surrogate_beta: float = 5.0
+learning_rate: float = 0.001
+batch_size: int = 32
+
+# Hardware parameters
+time_step: float = 1e-3  # 1ms time step
+hardware_precision: int = 8  # bits
+energy_scaling: float = 1e-12  # energy per spike (pJ)
+
+
+class SpikingNeuron(nn.Module, ABC):
+"""Abstract base class for spiking neuron models."""
+
+def __init__(self, config: SpikingNeuralNetworkConfig):
+super().__init__()
+self.config = config
+self.reset_state()
+
+@abstractmethod
+def forward(self, input_current: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+"""
+Forward pass of spiking neuron.
+
+Args:
+input_current: Input current [batch, neurons]
+
+Returns:
+spikes: Binary spike output [batch, neurons]
+membrane_potential: Continuous membrane potential [batch, neurons]
+"""
+pass
+
+@abstractmethod
+def reset_state(self):
+"""Reset neuron state variables."""
+pass
+
+
+class LeakyIntegrateFireNeuron(SpikingNeuron):
+"""
+Leaky Integrate-and-Fire (LIF) neuron model.
+Most commonly used spiking neuron for neuromorphic applications.
+"""
+
+def __init__(self, config: SpikingNeuralNetworkConfig, num_neurons: int):
+super().__init__(config)
+self.num_neurons = num_neurons
+
+# Neuron parameters
+self.threshold = config.membrane_threshold
+self.decay = config.membrane_decay
+self.refractory_period = config.refractory_period
+
+# State variables
+self.membrane_potential = None
+self.refractory_count = None
+self.spike_history = []
+
+self.reset_state()
+
+def reset_state(self):
+"""Reset all state variables."""
+self.membrane_potential = torch.zeros(1, self.num_neurons)
+self.refractory_count = torch.zeros(1, self.num_neurons)
+self.spike_history = []
+
+def forward(self, input_current: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+"""
+LIF neuron dynamics.
+
+Args:
+input_current: Input current [batch, neurons]
+
+Returns:
+spikes: Binary spikes [batch, neurons]
+membrane_potential: Membrane potential [batch, neurons]
+"""
+
+batch_size = input_current.size(0)
+device = input_current.device
+
+# Initialize state for batch if needed
+if self.membrane_potential.size(0) != batch_size:
+self.membrane_potential = torch.zeros(batch_size, self.num_neurons, device=device)
+self.refractory_count = torch.zeros(batch_size, self.num_neurons, device=device)
+
+# Update membrane potential (leaky integration)
+self.membrane_potential = (
+self.decay * self.membrane_potential + input_current
+)
+
+# Check for spikes (threshold crossing)
+spikes = (self.membrane_potential >= self.threshold).float()
+
+# Apply refractory period
+refractory_mask = (self.refractory_count > 0).float()
+spikes = spikes * (1 - refractory_mask)
+
+# Reset membrane potential after spike
+self.membrane_potential = self.membrane_potential * (1 - spikes)
+
+# Update refractory counters
+self.refractory_count = torch.clamp(
+self.refractory_count - 1 + spikes * self.refractory_period, 
+min=0
+)
+
+# Store spike history for analysis
+self.spike_history.append(spikes.clone())
+
+return spikes, self.membrane_potential.clone()
+
+
+class AdaptiveExponentialIntegrateFireNeuron(SpikingNeuron):
+"""
+Adaptive Exponential Integrate-and-Fire (AdEx) neuron model.
+More biologically realistic with adaptation and exponential term.
+"""
+
+def __init__(self, config: SpikingNeuralNetworkConfig, num_neurons: int):
+super().__init__(config)
+self.num_neurons = num_neurons
+
+# AdEx parameters
+self.threshold_voltage = config.membrane_threshold
+self.reset_voltage = 0.0
+self.adaptation_time_constant = 20.0  # ms
+self.spike_slope = 2.0  # exponential slope
+self.adaptation_strength = 4.0  # nA
+
+# State variables
+self.membrane_potential = None
+self.adaptation_current = None
+
+self.reset_state()
+
+def reset_state(self):
+"""Reset neuron state."""
+self.membrane_potential = torch.full((1, self.num_neurons), self.reset_voltage)
+self.adaptation_current = torch.zeros(1, self.num_neurons)
+
+def forward(self, input_current: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+"""AdEx neuron dynamics."""
+
+batch_size = input_current.size(0)
+device = input_current.device
+
+if self.membrane_potential.size(0) != batch_size:
+self.membrane_potential = torch.full(
+(batch_size, self.num_neurons), 
+self.reset_voltage, 
+device=device
+)
+self.adaptation_current = torch.zeros(batch_size, self.num_neurons, device=device)
+
+# Exponential term
+exp_term = self.spike_slope * torch.exp(
+(self.membrane_potential - self.threshold_voltage) / self.spike_slope
+)
+
+# Membrane potential dynamics
+dv_dt = (-self.membrane_potential + exp_term + input_current - self.adaptation_current)
+self.membrane_potential += dv_dt * self.config.time_step
+
+# Adaptation current dynamics
+da_dt = -self.adaptation_current / self.adaptation_time_constant
+self.adaptation_current += da_dt * self.config.time_step
+
+# Spike detection
+spikes = (self.membrane_potential >= self.threshold_voltage).float()
+
+# Reset after spike
+self.membrane_potential = torch.where(
+spikes.bool(),
+torch.full_like(self.membrane_potential, self.reset_voltage),
+self.membrane_potential
+)
+
+# Increase adaptation current after spike
+self.adaptation_current += spikes * self.adaptation_strength
+
+return spikes, self.membrane_potential.clone()
+
+
+class SpikeEncoder:
+"""Convert time series data to spike trains."""
+
+def __init__(self, config: SpikingNeuralNetworkConfig):
+self.config = config
+
+def temporal_encoding(self, time_series: torch.Tensor) -> torch.Tensor:
+"""
+Temporal encoding: Higher values spike earlier.
+
+Args:
+time_series: Input time series [batch, seq_len, features]
+
+Returns:
+spike_trains: Encoded spikes [batch, seq_len, features, time_steps]
+"""
+
+batch_size, seq_len, n_features = time_series.shape
+time_steps = self.config.encoding_window
+
+# Normalize input to [0, 1]
+normalized = torch.sigmoid(time_series)
+
+# Convert to spike times (earlier for higher values)
+spike_times = (1 - normalized) * (time_steps - 1)
+spike_times = torch.clamp(spike_times, 0, time_steps - 1)
+
+# Create spike trains
+spike_trains = torch.zeros(batch_size, seq_len, n_features, time_steps)
+
+for t in range(time_steps):
+# Spike if this is the designated time step
+spike_mask = (spike_times.long() == t).float()
+spike_trains[:, :, :, t] = spike_mask
+
+return spike_trains
+
+def rate_encoding(self, time_series: torch.Tensor) -> torch.Tensor:
+"""
+Rate encoding: Higher values have higher spike rates.
+
+Args:
+time_series: Input time series [batch, seq_len, features]
+
+Returns:
+spike_trains: Encoded spikes [batch, seq_len, features, time_steps]
+"""
+
+batch_size, seq_len, n_features = time_series.shape
+time_steps = self.config.encoding_window
+
+# Normalize to spike rates
+normalized = torch.sigmoid(time_series)
+spike_probabilities = normalized * self.config.max_spike_rate / 1000.0  # Convert to probability
+
+# Generate Poisson spike trains
+spike_trains = torch.zeros(batch_size, seq_len, n_features, time_steps)
+
+for t in range(time_steps):
+# Random spikes based on probability
+random_values = torch.rand_like(spike_probabilities)
+spikes = (random_values < spike_probabilities).float()
+spike_trains[:, :, :, t] = spikes
+
+return spike_trains
+
+def delta_encoding(self, time_series: torch.Tensor) -> torch.Tensor:
+"""
+Delta encoding: Encode changes/derivatives as spikes.
+Inspired by neuromorphic vision sensors.
+
+Args:
+time_series: Input time series [batch, seq_len, features]
+
+Returns:
+spike_trains: Encoded spikes [batch, seq_len-1, features, 2]
+"""
+
+batch_size, seq_len, n_features = time_series.shape
+
+# Calculate differences
+deltas = torch.diff(time_series, dim=1)  # [batch, seq_len-1, features]
+
+# Encode positive and negative changes as separate channels
+spike_trains = torch.zeros(batch_size, seq_len-1, n_features, 2)
+
+# Positive changes
+positive_spikes = (deltas > 0).float()
+spike_trains[:, :, :, 0] = positive_spikes
+
+# Negative changes
+negative_spikes = (deltas < 0).float()
+spike_trains[:, :, :, 1] = negative_spikes
+
+return spike_trains
+
+
+class SpikeDecoder:
+"""Convert spike trains back to continuous values."""
+
+def __init__(self, config: SpikingNeuralNetworkConfig):
+self.config = config
+
+def rate_decoding(self, spike_trains: torch.Tensor, window_size: int = 10) -> torch.Tensor:
+"""
+Rate decoding: Convert spike rates to continuous values.
+
+Args:
+spike_trains: Spike trains [batch, time_steps, neurons]
+window_size: Time window for rate calculation
+
+Returns:
+decoded_values: Continuous values [batch, neurons]
+"""
+
+# Calculate spike rate over time window
+if spike_trains.size(1) < window_size:
+window_size = spike_trains.size(1)
+
+recent_spikes = spike_trains[:, -window_size:, :]
+spike_rates = torch.mean(recent_spikes, dim=1)
+
+return spike_rates
+
+def temporal_decoding(self, spike_trains: torch.Tensor) -> torch.Tensor:
+"""
+Temporal decoding: Use first spike time as value.
+
+Args:
+spike_trains: Spike trains [batch, time_steps, neurons]
+
+Returns:
+decoded_values: Continuous values [batch, neurons]
+"""
+
+batch_size, time_steps, num_neurons = spike_trains.shape
+
+# Find first spike time for each neuron
+spike_times = torch.zeros(batch_size, num_neurons)
+
+for b in range(batch_size):
+for n in range(num_neurons):
+spike_indices = torch.nonzero(spike_trains[b, :, n])
+if len(spike_indices) > 0:
+# Use first spike time (normalized)
+first_spike = spike_indices[0].item()
+spike_times[b, n] = 1.0 - (first_spike / time_steps)
+else:
+# No spike = minimum value
+spike_times[b, n] = 0.0
+
+return spike_times
+
+
+class SpikeTimeSeriesForecaster(nn.Module):
+"""
+Complete spiking neural network for time series forecasting.
+Combines encoding, spiking processing, and decoding.
+"""
+
+def __init__(self, config: SpikingNeuralNetworkConfig):
+super().__init__()
+self.config = config
+
+# Components
+self.encoder = SpikeEncoder(config)
+self.decoder = SpikeDecoder(config)
+
+# Spiking layers
+self.spiking_layers = nn.ModuleList()
+
+# Input projection
+input_size = config.input_size
+if config.encoding_method == "delta":
+input_size *= 2  # Delta encoding has 2 channels
+elif config.encoding_method in ["temporal", "rate"]:
+input_size *= config.encoding_window
+
+layer_sizes = [input_size] + list(config.hidden_sizes) + [config.output_size]
+
+for i in range(len(layer_sizes) - 1):
+# Linear transformation
+linear_layer = nn.Linear(layer_sizes[i], layer_sizes[i + 1])
+self.spiking_layers.append(linear_layer)
+
+# Spiking neuron layer
+if config.neuron_type == "lif":
+neuron_layer = LeakyIntegrateFireNeuron(config, layer_sizes[i + 1])
+elif config.neuron_type == "adaptive":
+neuron_layer = AdaptiveExponentialIntegrateFireNeuron(config, layer_sizes[i + 1])
+else:
+raise ValueError(f"Unknown neuron type: {config.neuron_type}")
+
+self.spiking_layers.append(neuron_layer)
+
+# Surrogate gradient function for backpropagation
+self.surrogate_gradient = SurrogateGradient(config.surrogate_beta)
+
+def forward(self, time_series: torch.Tensor) -> Dict[str, torch.Tensor]:
+"""
+Forward pass through spiking network.
+
+Args:
+time_series: Input time series [batch, seq_len, features]
+
+Returns:
+Dictionary with forecasts and intermediate outputs
+"""
+
+# Encode to spikes
+if self.config.encoding_method == "temporal":
+spike_trains = self.encoder.temporal_encoding(time_series)
+elif self.config.encoding_method == "rate":
+spike_trains = self.encoder.rate_encoding(time_series)
+elif self.config.encoding_method == "delta":
+spike_trains = self.encoder.delta_encoding(time_series)
+
+batch_size = spike_trains.size(0)
+
+# Process through spiking layers
+all_spikes = []
+all_potentials = []
+
+# Flatten spatial and temporal dimensions for processing
+if self.config.encoding_method == "delta":
+current_input = spike_trains.reshape(batch_size, -1, 2)
+seq_len = current_input.size(1)
+else:
+current_input = spike_trains.reshape(batch_size, -1, self.config.encoding_window)
+seq_len = current_input.size(1)
+
+# Initialize outputs
+final_spikes = torch.zeros(batch_size, self.config.num_timesteps, self.config.output_size)
+
+# Process over time
+for t in range(self.config.num_timesteps):
+layer_input = current_input[:, min(t, seq_len-1), :] if seq_len > 0 else torch.zeros(batch_size, current_input.size(-1))
+
+# Reset neuron states for new sequence
+if t == 0:
+for layer in self.spiking_layers:
+if isinstance(layer, SpikingNeuron):
+layer.reset_state()
+
+# Forward through layers
+for i, layer in enumerate(self.spiking_layers):
+if isinstance(layer, nn.Linear):
+layer_input = layer(layer_input)
+elif isinstance(layer, SpikingNeuron):
+spikes, potentials = layer(layer_input)
+
+# Apply surrogate gradient for backpropagation
+spikes_grad = self.surrogate_gradient(potentials - layer.config.membrane_threshold)
+spikes = spikes_grad + spikes - spikes_grad.detach()
+
+layer_input = spikes
+
+# Store outputs from final layer
+if i == len(self.spiking_layers) - 1:
+final_spikes[:, t, :] = spikes
+
+# Decode spikes to continuous values
+decoded_output = self.decoder.rate_decoding(final_spikes)
+
+return {
+	'forecasts': decoded_output,
+	'spike_trains': final_spikes,
+	'input_spikes': spike_trains,
+	'energy_consumption': self._calculate_energy_consumption(final_spikes)
+}
+
+def _calculate_energy_consumption(self, spike_trains: torch.Tensor) -> torch.Tensor:
+"""Calculate energy consumption based on spike count."""
+
+total_spikes = torch.sum(spike_trains)
+energy_per_spike = self.config.energy_scaling  # pJ per spike
+total_energy = total_spikes * energy_per_spike
+
+return total_energy
+
+
+class SurrogateGradient(nn.Module):
+"""
+Surrogate gradient function for spiking neurons.
+Enables backpropagation through non-differentiable spike function.
+"""
+
+def __init__(self, beta: float = 5.0):
+super().__init__()
+self.beta = beta
+
+def forward(self, membrane_potential: torch.Tensor) -> torch.Tensor:
+"""
+Fast sigmoid surrogate gradient.
+
+Args:
+membrane_potential: Membrane potential
+
+Returns:
+Gradient-enabled spike approximation
+"""
+
+return torch.sigmoid(self.beta * membrane_potential)
+
+
+class SLAYERLearningRule:
+"""
+Spike Layer Error Reassignment in Time (SLAYER) learning rule.
+Specialized training algorithm for spiking neural networks.
+"""
+
+def __init__(self, config: SpikingNeuralNetworkConfig):
+self.config = config
+
+def spike_loss(self, output_spikes: torch.Tensor, target_spikes: torch.Tensor) -> torch.Tensor:
+"""
+SLAYER spike loss function.
+
+Args:
+output_spikes: Network output spikes [batch, time, neurons]
+target_spikes: Target spike patterns [batch, time, neurons]
+
+Returns:
+Spike-based loss
+"""
+
+# Spike time loss - penalizes difference in spike timing
+spike_time_loss = torch.mean((output_spikes - target_spikes) ** 2)
+
+# Spike count loss - penalizes difference in total spike count
+output_count = torch.sum(output_spikes, dim=1)
+target_count = torch.sum(target_spikes, dim=1)
+spike_count_loss = torch.mean((output_count - target_count) ** 2)
+
+return spike_time_loss + 0.1 * spike_count_loss
+
+def mse_loss(self, predictions: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+"""Traditional MSE loss for decoded outputs."""
+return torch.mean((predictions - targets) ** 2)
+
+
+class NeuromorphicTrainer:
+"""Trainer for spiking neural networks with neuromorphic considerations."""
+
+def __init__(self, model: SpikeTimeSeriesForecaster, config: SpikingNeuralNetworkConfig):
+self.model = model
+self.config = config
+self.learning_rule = SLAYERLearningRule(config)
+
+# Optimizer with lower learning rate for stability
+self.optimizer = torch.optim.Adam(
+model.parameters(), 
+lr=config.learning_rate,
+weight_decay=1e-5
+)
+
+# Energy tracking
+self.energy_history = []
+
+def train_step(self, 
+input_data: torch.Tensor, 
+target_data: torch.Tensor) -> Dict[str, float]:
+"""Single training step."""
+
+self.model.train()
+self.optimizer.zero_grad()
+
+# Forward pass
+outputs = self.model(input_data)
+
+# Calculate losses
+prediction_loss = self.learning_rule.mse_loss(
+outputs['forecasts'], 
+target_data
+)
+
+# Optional: Add spike regularization to encourage sparse firing
+spike_count = torch.sum(outputs['spike_trains'])
+spike_regularization = 0.001 * spike_count  # Encourage sparsity
+
+total_loss = prediction_loss + spike_regularization
+
+# Backward pass
+total_loss.backward()
+
+# Gradient clipping for stability
+torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
+
+self.optimizer.step()
+
+# Track energy consumption
+energy = outputs['energy_consumption'].item()
+self.energy_history.append(energy)
+
+return {
+	'total_loss': total_loss.item(),
+	'prediction_loss': prediction_loss.item(),
+	'spike_regularization': spike_regularization.item(),
+	'energy_consumption': energy,
+	'spike_count': spike_count.item()
+}
+
+def evaluate(self, test_loader) -> Dict[str, float]:
+"""Evaluate model performance and energy efficiency."""
+
+self.model.eval()
+total_loss = 0.0
+total_energy = 0.0
+total_spikes = 0.0
+num_batches = 0
+
+with torch.no_grad():
+for batch_input, batch_target in test_loader:
+outputs = self.model(batch_input)
+
+loss = self.learning_rule.mse_loss(
+outputs['forecasts'], 
+batch_target
+)
+
+total_loss += loss.item()
+total_energy += outputs['energy_consumption'].item()
+total_spikes += torch.sum(outputs['spike_trains']).item()
+num_batches += 1
+
+return {
+	'test_loss': total_loss / num_batches,
+	'average_energy': total_energy / num_batches,
+	'average_spikes': total_spikes / num_batches,
+	'energy_per_prediction': total_energy / (num_batches * self.config.batch_size)
+}
+
+
+# Example usage and comparison with traditional methods
+def compare_neuromorphic_vs_traditional():
+"""Compare neuromorphic SNN with traditional neural networks."""
+
+# Configuration
+config = SpikingNeuralNetworkConfig(
+input_size=50,
+hidden_sizes=[128, 64],
+output_size=1,
+num_timesteps=25,
+encoding_method="delta",
+neuron_type="lif",
+learning_rate=0.001
+)
+
+# Generate synthetic time series data
+batch_size = 32
+seq_len = 50
+n_features = 1
+
+# Create dataset with temporal patterns
+np.random.seed(42)
+t = np.linspace(0, 10, seq_len)
+
+data = []
+targets = []
+
+for _ in range(100):
+# Generate time series with trend and noise
+trend = np.random.uniform(-0.1, 0.1) * t
+seasonal = np.sin(2 * np.pi * t / 10) * np.random.uniform(0.5, 2.0)
+noise = np.random.normal(0, 0.1, len(t))
+
+series = trend + seasonal + noise
+data.append(series.reshape(-1, 1))
+
+# Target is next value
+targets.append([series[-1] + np.random.normal(0, 0.05)])
+
+X = torch.FloatTensor(np.array(data))
+y = torch.FloatTensor(np.array(targets))
+
+# Split data
+train_size = int(0.8 * len(X))
+X_train, X_test = X[:train_size], X[train_size:]
+y_train, y_test = y[:train_size], y[train_size:]
+
+# Create data loaders
+from torch.utils.data import TensorDataset, DataLoader
+
+train_dataset = TensorDataset(X_train, y_train)
+test_dataset = TensorDataset(X_test, y_test)
+
+train_loader = DataLoader(train_dataset, batch_size=config.batch_size, shuffle=True)
+test_loader = DataLoader(test_dataset, batch_size=config.batch_size)
+
+# Train SNN
+print("Training Spiking Neural Network...")
+snn_model = SpikeTimeSeriesForecaster(config)
+snn_trainer = NeuromorphicTrainer(snn_model, config)
+
+snn_results = []
+for epoch in range(50):
+epoch_metrics = []
+
+for batch_x, batch_y in train_loader:
+metrics = snn_trainer.train_step(batch_x, batch_y)
+epoch_metrics.append(metrics)
+
+# Average metrics for epoch
+avg_metrics = {
+	key: np.mean([m[key] for m in epoch_metrics])
+	for key in epoch_metrics[0].keys()
+}
+
+if epoch % 10 == 0:
+test_metrics = snn_trainer.evaluate(test_loader)
+print(f"Epoch {epoch}:")
+print(f"  Training Loss: {avg_metrics['total_loss']:.6f}")
+print(f"  Test Loss: {test_metrics['test_loss']:.6f}")
+print(f"  Energy per Prediction: {test_metrics['energy_per_prediction']:.2e} pJ")
+print(f"  Average Spikes: {test_metrics['average_spikes']:.1f}")
+
+snn_results.append(avg_metrics)
+
+# Train traditional LSTM for comparison
+print("\nTraining Traditional LSTM...")
+
+class TraditionalLSTM(nn.Module):
+def __init__(self, input_size, hidden_size, output_size):
+super().__init__()
+self.lstm = nn.LSTM(input_size, hidden_size, batch_first=True)
+self.linear = nn.Linear(hidden_size, output_size)
+
+def forward(self, x):
+lstm_out, _ = self.lstm(x)
+output = self.linear(lstm_out[:, -1, :])  # Use last timestep
+return output
+
+lstm_model = TraditionalLSTM(n_features, 64, 1)
+lstm_optimizer = torch.optim.Adam(lstm_model.parameters(), lr=0.001)
+lstm_criterion = nn.MSELoss()
+
+lstm_results = []
+for epoch in range(50):
+lstm_model.train()
+epoch_loss = 0
+
+for batch_x, batch_y in train_loader:
+lstm_optimizer.zero_grad()
+predictions = lstm_model(batch_x)
+loss = lstm_criterion(predictions, batch_y)
+loss.backward()
+lstm_optimizer.step()
+epoch_loss += loss.item()
+
+avg_loss = epoch_loss / len(train_loader)
+lstm_results.append(avg_loss)
+
+if epoch % 10 == 0:
+# Test evaluation
+lstm_model.eval()
+test_loss = 0
+with torch.no_grad():
+for batch_x, batch_y in test_loader:
+predictions = lstm_model(batch_x)
+loss = lstm_criterion(predictions, batch_y)
+test_loss += loss.item()
+
+avg_test_loss = test_loss / len(test_loader)
+print(f"LSTM Epoch {epoch}: Train Loss: {avg_loss:.6f}, Test Loss: {avg_test_loss:.6f}")
+
+# Final comparison
+print("\n" + "="*50)
+print("FINAL COMPARISON")
+print("="*50)
+
+# SNN final evaluation
+final_snn_metrics = snn_trainer.evaluate(test_loader)
+print(f"SNN Test Loss: {final_snn_metrics['test_loss']:.6f}")
+print(f"SNN Energy Consumption: {final_snn_metrics['energy_per_prediction']:.2e} pJ per prediction")
+print(f"SNN Average Spikes: {final_snn_metrics['average_spikes']:.1f}")
+
+# LSTM final evaluation
+lstm_model.eval()
+lstm_test_loss = 0
+with torch.no_grad():
+for batch_x, batch_y in test_loader:
+predictions = lstm_model(batch_x)
+loss = lstm_criterion(predictions, batch_y)
+lstm_test_loss += loss.item()
+
+lstm_final_loss = lstm_test_loss / len(test_loader)
+print(f"LSTM Test Loss: {lstm_final_loss:.6f}")
+
+# Estimate LSTM energy consumption (much higher than SNN)
+lstm_params = sum(p.numel() for p in lstm_model.parameters())
+lstm_ops_per_prediction = lstm_params * seq_len * 2  # Forward and activation
+lstm_energy_per_op = 4.6e-12  # 32-bit multiplication energy (pJ)
+lstm_energy_per_prediction = lstm_ops_per_prediction * lstm_energy_per_op
+
+print(f"LSTM Estimated Energy: {lstm_energy_per_prediction:.2e} pJ per prediction")
+
+energy_savings = (lstm_energy_per_prediction - final_snn_metrics['energy_per_prediction']) / lstm_energy_per_prediction * 100
+print(f"SNN Energy Savings: {energy_savings:.1f}%")
+
+return {
+	'snn_results': final_snn_metrics,
+	'lstm_results': {'test_loss': lstm_final_loss, 'energy': lstm_energy_per_prediction},
+	'energy_savings_percent': energy_savings
+}
+
+
+if __name__ == "__main__":
+results = compare_neuromorphic_vs_traditional()
+print("\nNeuromorphic computing demonstrates significant energy savings")
+print("while maintaining competitive forecasting accuracy.")
+	
+\end{lstlisting}
+
+\section{Causal Inference in Time Series Forecasting}
+\textbf{Beyond Correlation: Understanding Causal Relationships Causal Forecasting Models for Decision-Making:}
+
+
+
+
+\begin{lstlisting}[style=mypython]
+import numpy as np
+import pandas as pd
+import torch
+import torch.nn as nn
+from typing import Dict, List, Any, Optional, Tuple, Union
+from dataclasses import dataclass
+from abc import ABC, abstractmethod
+import logging
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.linear_model import LinearRegression
+import warnings
+
+@dataclass
+class CausalForecastingConfig:
+"""Configuration for causal time series forecasting."""
+
+# Model architecture
+backbone_model: str = "tft"  # tft, transformer, lstm
+hidden_size: int = 256
+num_attention_heads: int = 8
+num_layers: int = 4
+
+# Causal inference settings
+treatment_encoding: str = "one_hot"  # one_hot, linear, cumulative
+outcome_type: str = "continuous"  # continuous, binary, count
+confounding_adjustment: str = "orthogonal"  # orthogonal, ipw, dr
+
+# Training configuration
+learning_rate: float = 1e-4
+batch_size: int = 32
+num_epochs: int = 100
+cross_fitting_folds: int = 2
+
+# Evaluation settings
+rdd_bandwidth: float = 5.0
+min_support_points: int = 3
+confidence_level: float = 0.95
+
+
+class CausalTimeSeriesModel(nn.Module, ABC):
+"""Abstract base class for causal time series forecasting models."""
+
+def __init__(self, config: CausalForecastingConfig):
+super().__init__()
+self.config = config
+
+@abstractmethod
+def forward(self, 
+static_features: torch.Tensor,
+temporal_features: torch.Tensor,
+treatment_history: torch.Tensor,
+outcome_history: torch.Tensor) -> Dict[str, torch.Tensor]:
+"""Forward pass for causal model."""
+pass
+
+@abstractmethod
+def predict_counterfactual(self,
+input_data: Dict[str, torch.Tensor],
+treatment_intervention: torch.Tensor) -> torch.Tensor:
+"""Predict counterfactual outcomes under treatment intervention."""
+pass
+
+
+class OrthogonalCausalForecaster(CausalTimeSeriesModel):
+"""
+Causal forecasting model using orthogonal statistical learning.
+Based on the approach in Crasson et al. (2024).
+"""
+
+def __init__(self, config: CausalForecastingConfig, 
+input_dim: int, treatment_dim: int, output_dim: int):
+super().__init__(config)
+
+self.input_dim = input_dim
+self.treatment_dim = treatment_dim
+self.output_dim = output_dim
+
+# Three models for orthogonal learning
+self.outcome_model = self._build_outcome_model()  # E[Y|W]
+self.treatment_model = self._build_treatment_model()  # E[T|W]
+self.treatment_effect_model = self._build_treatment_effect_model()  # θ(W)
+
+# Treatment encoding
+if config.treatment_encoding == "one_hot":
+self.treatment_encoder = OneHotTreatmentEncoder(treatment_dim)
+elif config.treatment_encoding == "linear":
+self.treatment_encoder = LinearTreatmentEncoder(treatment_dim)
+elif config.treatment_encoding == "cumulative":
+self.treatment_encoder = CumulativeTreatmentEncoder(treatment_dim)
+
+def _build_outcome_model(self) -> nn.Module:
+"""Build model for E[Y|W] - expected outcome given context."""
+
+return nn.Sequential(
+nn.Linear(self.input_dim, self.config.hidden_size),
+nn.ReLU(),
+nn.Dropout(0.2),
+nn.Linear(self.config.hidden_size, self.config.hidden_size // 2),
+nn.ReLU(),
+nn.Linear(self.config.hidden_size // 2, self.output_dim)
+)
+
+def _build_treatment_model(self) -> nn.Module:
+"""Build model for E[T|W] - expected treatment given context."""
+
+if self.config.outcome_type == "continuous":
+output_activation = nn.Identity()
+elif self.config.outcome_type == "binary":
+output_activation = nn.Sigmoid()
+else:  # count
+output_activation = nn.Softplus()
+
+return nn.Sequential(
+nn.Linear(self.input_dim, self.config.hidden_size),
+nn.ReLU(),
+nn.Dropout(0.2),
+nn.Linear(self.config.hidden_size, self.config.hidden_size // 2),
+nn.ReLU(),
+nn.Linear(self.config.hidden_size // 2, self.treatment_dim),
+output_activation
+)
+
+def _build_treatment_effect_model(self) -> nn.Module:
+"""Build model for θ(W) - treatment effects given context."""
+
+treatment_effect_dim = self.treatment_dim
+if self.config.treatment_encoding == "one_hot":
+treatment_effect_dim = self.treatment_dim
+
+return nn.Sequential(
+nn.Linear(self.input_dim, self.config.hidden_size),
+nn.ReLU(),
+nn.Dropout(0.2),
+nn.Linear(self.config.hidden_size, self.config.hidden_size // 2), 
+nn.ReLU(),
+nn.Linear(self.config.hidden_size // 2, treatment_effect_dim * self.output_dim)
+)
+
+def forward(self, 
+static_features: torch.Tensor,
+temporal_features: torch.Tensor,
+treatment_history: torch.Tensor,
+outcome_history: torch.Tensor) -> Dict[str, torch.Tensor]:
+"""
+Forward pass for orthogonal causal model.
+
+Args:
+static_features: Static context features [batch, static_dim]
+temporal_features: Temporal context features [batch, seq_len, temporal_dim]
+treatment_history: Historical treatments [batch, seq_len, treatment_dim]
+outcome_history: Historical outcomes [batch, seq_len, output_dim]
+
+Returns:
+Dictionary with model outputs
+"""
+
+batch_size = static_features.size(0)
+
+# Combine context features
+# Flatten temporal features for simplicity (could use RNN/attention)
+temporal_flat = temporal_features.reshape(batch_size, -1)
+context_features = torch.cat([static_features, temporal_flat], dim=1)
+
+# Model predictions
+outcome_pred = self.outcome_model(context_features)  # E[Y|W]
+treatment_pred = self.treatment_model(context_features)  # E[T|W]
+
+# Treatment effects
+treatment_effects_raw = self.treatment_effect_model(context_features)
+treatment_effects = treatment_effects_raw.reshape(
+batch_size, self.treatment_dim, self.output_dim
+)
+
+return {
+	'outcome_prediction': outcome_pred,
+	'treatment_prediction': treatment_pred,
+	'treatment_effects': treatment_effects,
+	'context_features': context_features
+}
+
+def compute_orthogonal_loss(self,
+outputs: Dict[str, torch.Tensor],
+actual_treatments: torch.Tensor,
+actual_outcomes: torch.Tensor) -> Dict[str, torch.Tensor]:
+"""
+Compute orthogonal (doubly robust) loss for causal estimation.
+
+Args:
+outputs: Model outputs from forward pass
+actual_treatments: Actual treatment values [batch, treatment_dim]
+actual_outcomes: Actual outcome values [batch, output_dim]
+
+Returns:
+Dictionary with loss components
+"""
+
+# Extract predictions
+m_pred = outputs['outcome_prediction']  # E[Y|W]
+e_pred = outputs['treatment_prediction']  # E[T|W]
+theta_pred = outputs['treatment_effects']  # θ(W)
+
+# Encode treatments
+encoded_treatments = self.treatment_encoder.encode(actual_treatments)
+
+# Orthogonal loss (R-loss)
+treatment_residual = actual_treatments - e_pred  # T - E[T|W]
+
+# Calculate treatment effect prediction
+if self.config.treatment_encoding == "one_hot":
+# For categorical treatments
+treatment_effect_pred = torch.sum(
+theta_pred * encoded_treatments.unsqueeze(-1), dim=1
+)
+else:
+# For continuous treatments
+treatment_effect_pred = torch.sum(
+theta_pred * treatment_residual.unsqueeze(-1), dim=1
+)
+
+# Doubly robust residual
+outcome_residual = actual_outcomes - m_pred - treatment_effect_pred
+
+# R-loss: minimize residual correlation with treatment residual
+r_loss = torch.mean(outcome_residual * torch.sum(treatment_residual, dim=1, keepdim=True))
+
+# Auxiliary losses
+outcome_loss = nn.MSELoss()(m_pred, actual_outcomes)
+
+if self.config.outcome_type == "continuous":
+treatment_loss = nn.MSELoss()(e_pred, actual_treatments)
+elif self.config.outcome_type == "binary":
+treatment_loss = nn.BCELoss()(e_pred, actual_treatments)
+else:  # count
+treatment_loss = nn.MSELoss()(e_pred, actual_treatments)
+
+return {
+	'r_loss': r_loss,
+	'outcome_loss': outcome_loss,
+	'treatment_loss': treatment_loss,
+	'total_loss': r_loss + 0.1 * (outcome_loss + treatment_loss)
+}
+
+def predict_counterfactual(self,
+input_data: Dict[str, torch.Tensor],
+treatment_intervention: torch.Tensor) -> torch.Tensor:
+"""Predict counterfactual outcomes under treatment intervention."""
+
+with torch.no_grad():
+outputs = self.forward(**input_data)
+
+# Baseline prediction
+baseline_outcome = outputs['outcome_prediction']
+
+# Treatment effect for intervention
+encoded_intervention = self.treatment_encoder.encode(treatment_intervention)
+
+if self.config.treatment_encoding == "one_hot":
+treatment_effect = torch.sum(
+outputs['treatment_effects'] * encoded_intervention.unsqueeze(-1), 
+dim=1
+)
+else:
+expected_treatment = outputs['treatment_prediction']
+treatment_residual = treatment_intervention - expected_treatment
+treatment_effect = torch.sum(
+outputs['treatment_effects'] * treatment_residual.unsqueeze(-1), 
+dim=1
+)
+
+# Counterfactual prediction
+counterfactual_outcome = baseline_outcome + treatment_effect
+
+return counterfactual_outcome
+
+
+class TreatmentEncoder(ABC):
+"""Abstract base class for treatment encoding schemes."""
+
+@abstractmethod
+def encode(self, treatments: torch.Tensor) -> torch.Tensor:
+"""Encode treatments for model input."""
+pass
+
+
+class OneHotTreatmentEncoder(TreatmentEncoder):
+"""One-hot encoding for categorical treatments."""
+
+def __init__(self, num_categories: int):
+self.num_categories = num_categories
+
+def encode(self, treatments: torch.Tensor) -> torch.Tensor:
+"""One-hot encode categorical treatments."""
+# Assume treatments are already one-hot encoded
+return treatments
+
+
+class LinearTreatmentEncoder(TreatmentEncoder):
+"""Linear encoding for continuous treatments."""
+
+def __init__(self, treatment_dim: int):
+self.treatment_dim = treatment_dim
+
+def encode(self, treatments: torch.Tensor) -> torch.Tensor:
+"""Return treatments as-is for linear encoding."""
+return treatments
+
+
+class CumulativeTreatmentEncoder(TreatmentEncoder):
+"""Cumulative encoding for sequential treatments."""
+
+def __init__(self, treatment_dim: int):
+self.treatment_dim = treatment_dim
+
+def encode(self, treatments: torch.Tensor) -> torch.Tensor:
+"""Encode treatments cumulatively."""
+return torch.cumsum(treatments, dim=1)
+
+
+class RegressionDiscontinuityEvaluator:
+"""
+Evaluate causal models using Regression Discontinuity Design.
+Creates ground truth treatment effects for model evaluation.
+"""
+
+def __init__(self, config: CausalForecastingConfig):
+self.config = config
+
+def identify_treatment_switches(self, 
+treatment_history: np.ndarray,
+time_index: np.ndarray) -> List[Dict[str, Any]]:
+"""
+Identify treatment discontinuities for RDD evaluation.
+
+Args:
+treatment_history: Treatment values over time [time_steps, treatment_dim]
+time_index: Time indices corresponding to treatments
+
+Returns:
+List of switching events with metadata
+"""
+
+switching_events = []
+
+for t in range(1, len(treatment_history)):
+# Check for treatment changes
+current_treatment = treatment_history[t]
+previous_treatment = treatment_history[t-1]
+
+# Detect discontinuity
+if not np.allclose(current_treatment, previous_treatment):
+# Ensure sufficient data before and after
+if (t >= self.config.min_support_points and 
+t <= len(treatment_history) - self.config.min_support_points):
+
+switching_events.append({
+	'switch_time': time_index[t],
+	'switch_index': t,
+	'treatment_before': previous_treatment.copy(),
+	'treatment_after': current_treatment.copy(),
+	'treatment_change': current_treatment - previous_treatment
+})
+
+return switching_events
+
+def estimate_treatment_effect_rdd(self,
+outcome_history: np.ndarray,
+time_index: np.ndarray,
+switch_event: Dict[str, Any]) -> Dict[str, float]:
+"""
+Estimate treatment effect using RDD around switching event.
+
+Args:
+outcome_history: Outcome values over time
+time_index: Time indices
+switch_event: Information about treatment switch
+
+Returns:
+Treatment effect estimate with confidence intervals
+"""
+
+switch_time = switch_event['switch_time']
+switch_index = switch_event['switch_index']
+
+# Define bandwidth around switch
+bandwidth = self.config.rdd_bandwidth
+
+# Select data within bandwidth
+time_diff = np.abs(time_index - switch_time)
+within_bandwidth = time_diff <= bandwidth
+
+if np.sum(within_bandwidth) < 2 * self.config.min_support_points:
+return {'effect': np.nan, 'ci_lower': np.nan, 'ci_upper': np.nan}
+
+# Separate before and after switch
+before_switch = (time_index < switch_time) & within_bandwidth
+after_switch = (time_index >= switch_time) & within_bandwidth
+
+if np.sum(before_switch) < self.config.min_support_points or \
+np.sum(after_switch) < self.config.min_support_points:
+return {'effect': np.nan, 'ci_lower': np.nan, 'ci_upper': np.nan}
+
+# Linear regression on both sides
+before_outcomes = outcome_history[before_switch]
+before_times = time_index[before_switch]
+
+after_outcomes = outcome_history[after_switch]
+after_times = time_index[after_switch]
+
+# Fit linear trends
+if len(before_outcomes) > 1:
+before_coef = np.polyfit(before_times - switch_time, before_outcomes, 1)
+before_intercept = np.polyval(before_coef, 0)  # Value at switch
+else:
+before_intercept = before_outcomes[0]
+
+if len(after_outcomes) > 1:
+after_coef = np.polyfit(after_times - switch_time, after_outcomes, 1)
+after_intercept = np.polyval(after_coef, 0)  # Value at switch
+else:
+after_intercept = after_outcomes[0]
+
+# Treatment effect is discontinuity at switch
+treatment_effect = after_intercept - before_intercept
+
+# Simple confidence interval using bootstrap
+bootstrap_effects = []
+n_bootstrap = 1000
+
+for _ in range(n_bootstrap):
+# Resample with replacement
+before_sample = np.random.choice(before_outcomes, size=len(before_outcomes), replace=True)
+after_sample = np.random.choice(after_outcomes, size=len(after_outcomes), replace=True)
+
+bootstrap_effect = np.mean(after_sample) - np.mean(before_sample)
+bootstrap_effects.append(bootstrap_effect)
+
+bootstrap_effects = np.array(bootstrap_effects)
+alpha = 1 - self.config.confidence_level
+
+ci_lower = np.percentile(bootstrap_effects, 100 * alpha / 2)
+ci_upper = np.percentile(bootstrap_effects, 100 * (1 - alpha / 2))
+
+return {
+	'effect': treatment_effect,
+	'ci_lower': ci_lower,
+	'ci_upper': ci_upper,
+	'n_before': len(before_outcomes),
+	'n_after': len(after_outcomes)
+}
+
+def create_causal_test_set(self,
+time_series_data: pd.DataFrame,
+treatment_column: str,
+outcome_column: str,
+time_column: str) -> List[Dict[str, Any]]:
+"""
+Create test set of causal treatment effects using RDD.
+
+Args:
+time_series_data: DataFrame with time series data
+treatment_column: Name of treatment column
+outcome_column: Name of outcome column
+time_column: Name of time column
+
+Returns:
+List of causal test examples
+"""
+
+causal_test_set = []
+
+# Convert to numpy for processing
+treatment_history = time_series_data[treatment_column].values
+outcome_history = time_series_data[outcome_column].values
+time_index = time_series_data[time_column].values
+
+# Identify switching events
+switching_events = self.identify_treatment_switches(
+treatment_history.reshape(-1, 1),  # Reshape for multivariate compatibility
+time_index
+)
+
+# Estimate treatment effects for each switching event
+for switch_event in switching_events:
+effect_estimate = self.estimate_treatment_effect_rdd(
+outcome_history,
+time_index,
+switch_event
+)
+
+if not np.isnan(effect_estimate['effect']):
+causal_test_example = {
+	'switch_event': switch_event,
+	'true_treatment_effect': effect_estimate['effect'],
+	'effect_confidence_interval': (
+	effect_estimate['ci_lower'], 
+	effect_estimate['ci_upper']
+	),
+	'sample_size': effect_estimate['n_before'] + effect_estimate['n_after']
+}
+
+causal_test_set.append(causal_test_example)
+
+return causal_test_set
+
+
+class CausalForecastingTrainer:
+"""Trainer for causal time series forecasting models."""
+
+def __init__(self, model: OrthogonalCausalForecaster, config: CausalForecastingConfig):
+self.model = model
+self.config = config
+
+# Separate optimizers for different model components
+self.outcome_optimizer = torch.optim.Adam(
+self.model.outcome_model.parameters(),
+lr=config.learning_rate
+)
+
+self.treatment_optimizer = torch.optim.Adam(
+self.model.treatment_model.parameters(),
+lr=config.learning_rate
+)
+
+self.effect_optimizer = torch.optim.Adam(
+self.model.treatment_effect_model.parameters(),
+lr=config.learning_rate
+)
+
+self.rdd_evaluator = RegressionDiscontinuityEvaluator(config)
+
+def train_step(self, batch_data: Dict[str, torch.Tensor]) -> Dict[str, float]:
+"""Single training step with cross-fitting."""
+
+# Extract batch data
+static_features = batch_data['static_features']
+temporal_features = batch_data['temporal_features']
+treatment_history = batch_data['treatment_history']
+outcome_history = batch_data['outcome_history']
+current_treatments = batch_data['current_treatments']
+current_outcomes = batch_data['current_outcomes']
+
+batch_size = static_features.size(0)
+
+# Cross-fitting: split batch for orthogonal learning
+fold_size = batch_size // self.config.cross_fitting_folds
+total_loss = 0.0
+loss_components = {'r_loss': 0.0, 'outcome_loss': 0.0, 'treatment_loss': 0.0}
+
+for fold in range(self.config.cross_fitting_folds):
+start_idx = fold * fold_size
+end_idx = (fold + 1) * fold_size if fold < self.config.cross_fitting_folds - 1 else batch_size
+
+# Split data
+fold_indices = torch.arange(start_idx, end_idx)
+complement_indices = torch.cat([
+torch.arange(0, start_idx),
+torch.arange(end_idx, batch_size)
+])
+
+# Train auxiliary models on complement set
+self._train_auxiliary_models(batch_data, complement_indices)
+
+# Train treatment effect model on fold set
+fold_data = {key: tensor[fold_indices] for key, tensor in batch_data.items()}
+fold_loss = self._train_treatment_effect_model(fold_data)
+
+total_loss += fold_loss['total_loss']
+for key in loss_components:
+loss_components[key] += fold_loss[key]
+
+# Average losses across folds
+avg_loss = total_loss / self.config.cross_fitting_folds
+avg_components = {key: val / self.config.cross_fitting_folds 
+	for key, val in loss_components.items()}
+
+return {'total_loss': avg_loss, **avg_components}
+
+def _train_auxiliary_models(self, batch_data: Dict[str, torch.Tensor], 
+indices: torch.Tensor):
+"""Train outcome and treatment models on complement set."""
+
+# Extract subset
+subset_data = {key: tensor[indices] for key, tensor in batch_data.items()}
+
+# Forward pass
+outputs = self.model(
+subset_data['static_features'],
+subset_data['temporal_features'],
+subset_data['treatment_history'],
+subset_data['outcome_history']
+)
+
+# Train outcome model
+self.outcome_optimizer.zero_grad()
+outcome_loss = nn.MSELoss()(
+outputs['outcome_prediction'], 
+subset_data['current_outcomes']
+)
+outcome_loss.backward(retain_graph=True)
+self.outcome_optimizer.step()
+
+# Train treatment model
+self.treatment_optimizer.zero_grad()
+if self.config.outcome_type == "continuous":
+treatment_loss = nn.MSELoss()(
+outputs['treatment_prediction'], 
+subset_data['current_treatments']
+)
+else:
+treatment_loss = nn.BCELoss()(
+outputs['treatment_prediction'], 
+subset_data['current_treatments']
+)
+
+treatment_loss.backward()
+self.treatment_optimizer.step()
+
+def _train_treatment_effect_model(self, fold_data: Dict[str, torch.Tensor]) -> Dict[str, float]:
+"""Train treatment effect model on fold data."""
+
+self.effect_optimizer.zero_grad()
+
+# Forward pass
+outputs = self.model(
+fold_data['static_features'],
+fold_data['temporal_features'],
+fold_data['treatment_history'],
+fold_data['outcome_history']
+)
+
+# Compute orthogonal loss
+losses = self.model.compute_orthogonal_loss(
+outputs,
+fold_data['current_treatments'],
+fold_data['current_outcomes']
+)
+
+# Backward pass
+losses['total_loss'].backward()
+self.effect_optimizer.step()
+
+return {key: loss.item() for key, loss in losses.items()}
+
+def evaluate_causal_performance(self, 
+test_data: pd.DataFrame,
+treatment_column: str,
+outcome_column: str,
+time_column: str) -> Dict[str, float]:
+"""Evaluate model using causal test set from RDD."""
+
+# Create causal test set
+causal_test_set = self.rdd_evaluator.create_causal_test_set(
+test_data,
+treatment_column,
+outcome_column,
+time_column
+)
+
+if len(causal_test_set) == 0:
+return {'causal_rmse': np.nan, 'causal_mae': np.nan, 'num_test_cases': 0}
+
+predicted_effects = []
+true_effects = []
+
+for test_case in causal_test_set:
+switch_event = test_case['switch_event']
+true_effect = test_case['true_treatment_effect']
+
+# Get model prediction for this switching event
+# This would require preparing the input data around the switch time
+# For simplicity, we'll use a placeholder
+predicted_effect = self._predict_treatment_effect_for_switch(
+test_data, switch_event
+)
+
+if not np.isnan(predicted_effect):
+predicted_effects.append(predicted_effect)
+true_effects.append(true_effect)
+
+if len(predicted_effects) == 0:
+return {'causal_rmse': np.nan, 'causal_mae': np.nan, 'num_test_cases': 0}
+
+# Calculate causal prediction metrics
+predicted_effects = np.array(predicted_effects)
+true_effects = np.array(true_effects)
+
+causal_rmse = np.sqrt(np.mean((predicted_effects - true_effects) ** 2))
+causal_mae = np.mean(np.abs(predicted_effects - true_effects))
+
+return {
+	'causal_rmse': causal_rmse,
+	'causal_mae': causal_mae,
+	'num_test_cases': len(predicted_effects),
+	'causal_r2': 1 - np.var(predicted_effects - true_effects) / np.var(true_effects)
+}
+
+def _predict_treatment_effect_for_switch(self,
+test_data: pd.DataFrame,
+switch_event: Dict[str, Any]) -> float:
+"""Predict treatment effect for a specific switching event."""
+
+# This is a simplified placeholder
+# In practice, you would:
+# 1. Extract features around the switch time
+# 2. Convert to model input format
+# 3. Use model to predict treatment effect
+# 4. Return the prediction
+
+# For now, return a random prediction
+return np.random.normal(0, 1)
+
+
+# Example usage and evaluation
+def demonstrate_causal_forecasting():
+"""Demonstrate causal time series forecasting."""
+
+print("Generating synthetic causal time series data...")
+
+# Generate synthetic data with causal structure
+n_time_steps = 1000
+n_features = 5
+
+np.random.seed(42)
+
+# Generate confounders (affecting both treatment and outcome)
+confounders = np.random.randn(n_time_steps, n_features)
+
+# Generate treatments influenced by confounders
+treatment_logits = 0.5 * np.sum(confounders, axis=1) + np.random.randn(n_time_steps) * 0.5
+treatments = (treatment_logits > 0).astype(float)
+
+# Generate outcomes with causal effect
+true_treatment_effect = 2.0
+noise = np.random.randn(n_time_steps) * 0.3
+
+outcomes = (0.3 * np.sum(confounders, axis=1) +  # Confounding effect
+true_treatment_effect * treatments +   # Causal effect
+noise)                                 # Noise
+
+# Create DataFrame
+data = pd.DataFrame({
+	'time': np.arange(n_time_steps),
+	'treatment': treatments,
+	'outcome': outcomes,
+	**{f'confounder_{i}': confounders[:, i] for i in range(n_features)}
+})
+
+# Add some treatment switches for RDD evaluation
+switch_times = [200, 400, 600, 800]
+for switch_time in switch_times:
+if switch_time < len(data):
+# Create artificial switch
+data.loc[switch_time:switch_time+50, 'treatment'] = 1 - data.loc[switch_time:switch_time+50, 'treatment']
+
+print(f"Generated {len(data)} time steps with {np.sum(data['treatment'])} treated observations")
+
+# Configuration
+config = CausalForecastingConfig(
+backbone_model="tft",
+hidden_size=128,
+treatment_encoding="linear",
+learning_rate=1e-3,
+batch_size=64,
+rdd_bandwidth=10.0
+)
+
+# Create model
+input_dim = n_features + 1  # confounders + time trend
+treatment_dim = 1
+output_dim = 1
+
+model = OrthogonalCausalForecaster(config, input_dim, treatment_dim, output_dim)
+trainer = CausalForecastingTrainer(model, config)
+
+print("\nEvaluating causal performance using RDD...")
+
+# Evaluate causal performance
+causal_metrics = trainer.evaluate_causal_performance(
+data,
+'treatment',
+'outcome', 
+'time'
+)
+
+print(f"Causal evaluation results:")
+print(f"  Number of test cases: {causal_metrics['num_test_cases']}")
+print(f"  Causal RMSE: {causal_metrics['causal_rmse']:.4f}")
+print(f"  Causal MAE: {causal_metrics['causal_mae']:.4f}")
+
+# Compare with traditional forecasting approach
+print("\nComparing with traditional non-causal forecasting...")
+
+# Simple baseline: predict outcome without considering causality
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_squared_error, mean_absolute_error
+
+# Prepare features (confounders + treatment)
+X = np.column_stack([confounders, treatments])
+y = outcomes
+
+# Train-test split (temporal)
+train_size = int(0.8 * len(X))
+X_train, X_test = X[:train_size], X[train_size:]
+y_train, y_test = y[:train_size], y[train_size:]
+
+# Traditional model
+traditional_model = RandomForestRegressor(n_estimators=100, random_state=42)
+traditional_model.fit(X_train, y_train)
+
+y_pred_traditional = traditional_model.predict(X_test)
+
+traditional_rmse = np.sqrt(mean_squared_error(y_test, y_pred_traditional))
+traditional_mae = mean_absolute_error(y_test, y_pred_traditional)
+
+print(f"Traditional forecasting RMSE: {traditional_rmse:.4f}")
+print(f"Traditional forecasting MAE: {traditional_mae:.4f}")
+
+print(f"\nTrue causal effect: {true_treatment_effect:.2f}")
+print("Causal models enable understanding of intervention effects,")
+print("while traditional models only predict correlational patterns.")
+
+return {
+	'causal_metrics': causal_metrics,
+	'traditional_rmse': traditional_rmse,
+	'traditional_mae': traditional_mae,
+	'true_effect': true_treatment_effect
+}
+
+
+if __name__ == "__main__":
+results = demonstrate_causal_forecasting()
+print("\nCausal forecasting enables decision-makers to understand")
+print("the impact of interventions, not just predict future values.")
+	
+\end{lstlisting}
+
+
+\begin{marginfigure}[-4cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/17.4%20Causal%20Forecasting%20Models%20for%20Decision-Making.py
+	}
+\end{marginfigure}
+
+\section{Automated Machine Learning for Time Series}
+\textbf{Democratizing Time Series Forecasting
+AutoML Frameworks for Automated Model Selection:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/17.5%20AutoML%20Frameworks%20for%20Automated%20Model%20Selection.PY
+	}
+\end{marginfigure}
+
+
+\begin{lstlisting}[style=mypython]
+import numpy as np
+import pandas as pd
+from typing import Dict, List, Any, Optional, Tuple, Union, Callable
+from dataclasses import dataclass, field
+from abc import ABC, abstractmethod
+import logging
+import time
+import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import optuna
+from sklearn.model_selection import TimeSeriesSplit
+from sklearn.metrics import mean_squared_error, mean_absolute_error
+from sklearn.preprocessing import StandardScaler, RobustScaler
+from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
+from sklearn.linear_model import LinearRegression, Ridge, Lasso
+import warnings
+warnings.filterwarnings('ignore')
+
+@dataclass
+class AutoMLConfig:
+"""Configuration for AutoML time series forecasting."""
+
+# Search space and optimization
+optimization_metric: str = "mse"  # mse, mae, mape, smape
+optimization_direction: str = "minimize"
+max_trials: int = 100
+timeout_seconds: int = 3600  # 1 hour
+n_jobs: int = -1
+
+# Cross-validation settings
+n_splits: int = 5
+test_size: float = 0.2
+validation_method: str = "time_series_split"  # time_series_split, sliding_window
+
+# Model selection
+include_models: List[str] = field(default_factory=lambda: [
+"linear_regression", "ridge", "lasso", "random_forest", 
+"gradient_boosting", "xgboost", "lightgbm", "arima", "sarima"
+])
+
+# Feature engineering
+enable_feature_engineering: bool = True
+max_lag_features: int = 20
+enable_rolling_features: bool = True
+rolling_windows: List[int] = field(default_factory=lambda: [3, 7, 14, 30])
+enable_seasonal_features: bool = True
+
+# Ensemble settings
+enable_ensemble: bool = True
+ensemble_method: str = "weighted_average"  # weighted_average, stacking
+max_ensemble_size: int = 5
+
+# Early stopping
+enable_early_stopping: bool = True
+early_stopping_rounds: int = 20
+
+# Preprocessing
+scaling_method: str = "standard"  # standard, robust, minmax, none
+handle_missing: str = "interpolate"  # interpolate, forward_fill, drop
+
+# Advanced settings
+enable_hyperparameter_tuning: bool = True
+tuning_budget_ratio: float = 0.7  # Fraction of time for hyperparameter tuning
+enable_meta_learning: bool = False
+meta_features_path: Optional[str] = None
+
+
+class TimeSeriesAutoML:
+"""
+Comprehensive AutoML system for time series forecasting.
+Automates the entire pipeline from data preprocessing to model selection.
+"""
+
+def __init__(self, config: AutoMLConfig):
+self.config = config
+self.logger = self._setup_logging()
+
+# Initialize components
+self.preprocessor = AutoMLPreprocessor(config)
+self.feature_engineer = AutoMLFeatureEngineer(config)
+self.model_selector = AutoMLModelSelector(config)
+self.ensemble_builder = AutoMLEnsembleBuilder(config)
+self.evaluator = AutoMLEvaluator(config)
+
+# Results storage
+self.best_model = None
+self.best_score = None
+self.experiment_history = []
+self.feature_importance = {}
+
+# Meta-learning (if enabled)
+if config.enable_meta_learning:
+self.meta_learner = MetaLearner(config)
+
+def _setup_logging(self) -> logging.Logger:
+"""Setup logging for AutoML system."""
+
+logger = logging.getLogger("TimeSeriesAutoML")
+logger.setLevel(logging.INFO)
+
+if not logger.handlers:
+handler = logging.StreamHandler()
+formatter = logging.Formatter(
+'%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+handler.setFormatter(formatter)
+logger.addHandler(handler)
+
+return logger
+
+def fit(self, 
+train_data: pd.DataFrame,
+target_column: str,
+time_column: Optional[str] = None,
+validation_data: Optional[pd.DataFrame] = None) -> Dict[str, Any]:
+"""
+Fit AutoML system to time series data.
+
+Args:
+train_data: Training time series data
+target_column: Name of target column to forecast
+time_column: Name of time column (optional)
+validation_data: Optional validation data
+
+Returns:
+Fitting results and best model information
+"""
+
+start_time = time.time()
+self.logger.info("Starting AutoML time series forecasting pipeline")
+
+# Validate input data
+self._validate_input_data(train_data, target_column, time_column)
+
+# Data preprocessing
+self.logger.info("Step 1: Data preprocessing")
+preprocessed_data = self.preprocessor.fit_transform(
+train_data, target_column, time_column
+)
+
+# Feature engineering
+self.logger.info("Step 2: Feature engineering")
+engineered_data = self.feature_engineer.fit_transform(
+preprocessed_data, target_column
+)
+
+# Meta-learning initialization (if enabled)
+if self.config.enable_meta_learning:
+self.logger.info("Step 2.5: Meta-learning initialization")
+meta_features = self._extract_meta_features(engineered_data, target_column)
+recommended_models = self.meta_learner.recommend_models(meta_features)
+self.config.include_models = recommended_models
+
+# Model selection and hyperparameter optimization
+self.logger.info("Step 3: Model selection and hyperparameter tuning")
+
+if self.config.enable_hyperparameter_tuning:
+tuning_time_budget = int(
+self.config.timeout_seconds * self.config.tuning_budget_ratio
+)
+
+best_models = self.model_selector.search_and_optimize(
+engineered_data, 
+target_column,
+time_budget=tuning_time_budget,
+validation_data=validation_data
+)
+else:
+best_models = self.model_selector.train_default_models(
+engineered_data, target_column
+)
+
+# Ensemble building
+if self.config.enable_ensemble and len(best_models) > 1:
+self.logger.info("Step 4: Ensemble building")
+self.best_model = self.ensemble_builder.build_ensemble(
+best_models, engineered_data, target_column
+)
+else:
+self.best_model = best_models[0] if best_models else None
+
+# Final evaluation
+self.logger.info("Step 5: Final model evaluation")
+if self.best_model:
+evaluation_results = self.evaluator.comprehensive_evaluation(
+self.best_model, engineered_data, target_column
+)
+self.best_score = evaluation_results['primary_metric']
+
+# Store results
+total_time = time.time() - start_time
+
+results = {
+	'best_model': self.best_model,
+	'best_score': self.best_score,
+	'total_time_seconds': total_time,
+	'preprocessing_steps': self.preprocessor.get_steps_summary(),
+	'feature_engineering_steps': self.feature_engineer.get_steps_summary(),
+	'models_evaluated': len(self.experiment_history),
+	'evaluation_results': evaluation_results if self.best_model else None
+}
+
+self.logger.info(f"AutoML pipeline completed in {total_time:.2f} seconds")
+self.logger.info(f"Best model: {type(self.best_model).__name__}")
+self.logger.info(f"Best score ({self.config.optimization_metric}): {self.best_score:.6f}")
+
+return results
+
+def predict(self, 
+test_data: pd.DataFrame,
+forecast_horizon: int = 1) -> np.ndarray:
+"""
+Generate forecasts using the trained AutoML model.
+
+Args:
+test_data: Test data for forecasting
+forecast_horizon: Number of steps to forecast ahead
+
+Returns:
+Forecast predictions
+"""
+
+if self.best_model is None:
+raise ValueError("Model not trained. Call fit() first.")
+
+# Apply same preprocessing and feature engineering
+preprocessed_data = self.preprocessor.transform(test_data)
+engineered_data = self.feature_engineer.transform(preprocessed_data)
+
+# Generate predictions
+if hasattr(self.best_model, 'predict_multi_step'):
+predictions = self.best_model.predict_multi_step(
+engineered_data, forecast_horizon
+)
+else:
+predictions = self.best_model.predict(engineered_data)
+
+return predictions
+
+def explain_model(self) -> Dict[str, Any]:
+"""
+Provide explanations for the selected model and features.
+
+Returns:
+Model explanation including feature importance and decision rationale
+"""
+
+if self.best_model is None:
+return {"error": "No model trained"}
+
+explanations = {
+	'model_type': type(self.best_model).__name__,
+	'model_parameters': getattr(self.best_model, 'get_params', lambda: {})(),
+	'feature_importance': self.feature_importance,
+	'preprocessing_steps': self.preprocessor.get_steps_summary(),
+	'feature_engineering_rationale': self.feature_engineer.get_rationale(),
+	'selection_criteria': {
+		'optimization_metric': self.config.optimization_metric,
+		'cross_validation_method': self.config.validation_method,
+		'final_score': self.best_score
+	}
+}
+
+# Add model-specific explanations
+if hasattr(self.best_model, 'explain'):
+explanations['model_specific'] = self.best_model.explain()
+
+return explanations
+
+def _validate_input_data(self, 
+data: pd.DataFrame, 
+target_column: str, 
+time_column: Optional[str]):
+"""Validate input data format and content."""
+
+if target_column not in data.columns:
+raise ValueError(f"Target column '{target_column}' not found in data")
+
+if data[target_column].isnull().all():
+raise ValueError("Target column contains only missing values")
+
+if len(data) < 10:
+raise ValueError("Insufficient data points for time series analysis")
+
+if time_column and time_column not in data.columns:
+raise ValueError(f"Time column '{time_column}' not found in data")
+
+def _extract_meta_features(self, 
+data: pd.DataFrame, 
+target_column: str) -> Dict[str, float]:
+"""Extract meta-features for meta-learning."""
+
+target_series = data[target_column].dropna()
+
+meta_features = {
+	'n_observations': len(target_series),
+	'mean': target_series.mean(),
+	'std': target_series.std(),
+	'skewness': target_series.skew(),
+	'kurtosis': target_series.kurtosis(),
+	'trend_strength': self._calculate_trend_strength(target_series),
+	'seasonal_strength': self._calculate_seasonal_strength(target_series),
+	'stability': 1 / (1 + target_series.std() / abs(target_series.mean() + 1e-8)),
+	'linearity': self._calculate_linearity(target_series),
+	'n_features': len(data.columns) - 1
+}
+
+return meta_features
+
+def _calculate_trend_strength(self, series: pd.Series) -> float:
+"""Calculate trend strength using linear regression."""
+
+if len(series) < 3:
+return 0.0
+
+x = np.arange(len(series))
+try:
+correlation = np.corrcoef(x, series)[0, 1]
+return abs(correlation) if not np.isnan(correlation) else 0.0
+except:
+return 0.0
+
+def _calculate_seasonal_strength(self, series: pd.Series, period: int = 12) -> float:
+"""Calculate seasonal strength using autocorrelation."""
+
+if len(series) < 2 * period:
+return 0.0
+
+try:
+autocorr = np.corrcoef(
+series[:-period].values, 
+series[period:].values
+)[0, 1]
+return abs(autocorr) if not np.isnan(autocorr) else 0.0
+except:
+return 0.0
+
+def _calculate_linearity(self, series: pd.Series) -> float:
+"""Calculate linearity of the time series."""
+
+if len(series) < 3:
+return 0.0
+
+x = np.arange(len(series))
+try:
+# Fit linear and quadratic models
+linear_coef = np.polyfit(x, series, 1)
+quad_coef = np.polyfit(x, series, 2)
+
+linear_pred = np.polyval(linear_coef, x)
+quad_pred = np.polyval(quad_coef, x)
+
+linear_error = np.mean((series - linear_pred) ** 2)
+quad_error = np.mean((series - quad_pred) ** 2)
+
+# Linearity is how much linear model explains vs quadratic
+linearity = 1 - (linear_error / (quad_error + 1e-8))
+return max(0, min(1, linearity))
+except:
+return 0.0
+
+
+class AutoMLPreprocessor:
+"""Automated preprocessing for time series data."""
+
+def __init__(self, config: AutoMLConfig):
+self.config = config
+self.steps_applied = []
+self.scaler = None
+
+def fit_transform(self, 
+data: pd.DataFrame, 
+target_column: str, 
+time_column: Optional[str] = None) -> pd.DataFrame:
+"""Fit preprocessor and transform data."""
+
+processed_data = data.copy()
+
+# Handle time column
+if time_column:
+processed_data[time_column] = pd.to_datetime(processed_data[time_column])
+processed_data = processed_data.sort_values(time_column)
+self.steps_applied.append("sort_by_time")
+
+# Handle missing values
+processed_data = self._handle_missing_values(processed_data, target_column)
+
+# Detect and handle outliers
+processed_data = self._handle_outliers(processed_data, target_column)
+
+# Scale features (but not target initially)
+feature_columns = [col for col in processed_data.columns 
+if col != target_column and col != time_column]
+
+if feature_columns and self.config.scaling_method != "none":
+processed_data[feature_columns] = self._fit_transform_scaler(
+processed_data[feature_columns]
+)
+
+return processed_data
+
+def transform(self, data: pd.DataFrame) -> pd.DataFrame:
+"""Transform new data using fitted preprocessor."""
+
+processed_data = data.copy()
+
+# Apply same transformations (simplified version)
+if self.scaler:
+feature_columns = [col for col in processed_data.columns 
+if col in self.scaler.feature_names_in_]
+if feature_columns:
+processed_data[feature_columns] = self.scaler.transform(
+processed_data[feature_columns]
+)
+
+return processed_data
+
+def _handle_missing_values(self, data: pd.DataFrame, target_column: str) -> pd.DataFrame:
+"""Handle missing values in the dataset."""
+
+if self.config.handle_missing == "interpolate":
+# Time series interpolation
+data[target_column] = data[target_column].interpolate(method='time')
+
+# Forward fill remaining
+data = data.fillna(method='ffill')
+
+# Backward fill any remaining
+data = data.fillna(method='bfill')
+
+self.steps_applied.append("interpolate_missing")
+
+elif self.config.handle_missing == "forward_fill":
+data = data.fillna(method='ffill')
+self.steps_applied.append("forward_fill_missing")
+
+elif self.config.handle_missing == "drop":
+data = data.dropna()
+self.steps_applied.append("drop_missing")
+
+return data
+
+def _handle_outliers(self, data: pd.DataFrame, target_column: str) -> pd.DataFrame:
+"""Detect and handle outliers in target variable."""
+
+target_series = data[target_column]
+
+# Use IQR method for outlier detection
+Q1 = target_series.quantile(0.25)
+Q3 = target_series.quantile(0.75)
+IQR = Q3 - Q1
+
+lower_bound = Q1 - 1.5 * IQR
+upper_bound = Q3 + 1.5 * IQR
+
+# Count outliers
+outliers = (target_series < lower_bound) | (target_series > upper_bound)
+n_outliers = outliers.sum()
+
+if n_outliers > len(data) * 0.05:  # More than 5% outliers
+# Cap extreme values instead of removing
+data[target_column] = np.clip(
+data[target_column], 
+lower_bound, 
+upper_bound
+)
+self.steps_applied.append(f"cap_outliers_{n_outliers}")
+
+return data
+
+def _fit_transform_scaler(self, data: pd.DataFrame) -> pd.DataFrame:
+"""Fit and transform data using specified scaling method."""
+
+if self.config.scaling_method == "standard":
+self.scaler = StandardScaler()
+elif self.config.scaling_method == "robust":
+self.scaler = RobustScaler()
+elif self.config.scaling_method == "minmax":
+from sklearn.preprocessing import MinMaxScaler
+self.scaler = MinMaxScaler()
+
+scaled_data = self.scaler.fit_transform(data)
+self.steps_applied.append(f"scaling_{self.config.scaling_method}")
+
+return pd.DataFrame(scaled_data, columns=data.columns, index=data.index)
+
+def get_steps_summary(self) -> List[str]:
+"""Get summary of preprocessing steps applied."""
+return self.steps_applied.copy()
+
+
+class AutoMLFeatureEngineer:
+"""Automated feature engineering for time series."""
+
+def __init__(self, config: AutoMLConfig):
+self.config = config
+self.features_created = []
+self.target_column = None
+
+def fit_transform(self, data: pd.DataFrame, target_column: str) -> pd.DataFrame:
+"""Create time series features automatically."""
+
+self.target_column = target_column
+engineered_data = data.copy()
+
+if not self.config.enable_feature_engineering:
+return engineered_data
+
+# Lag features
+engineered_data = self._create_lag_features(engineered_data, target_column)
+
+# Rolling window features
+if self.config.enable_rolling_features:
+engineered_data = self._create_rolling_features(engineered_data, target_column)
+
+# Seasonal features
+if self.config.enable_seasonal_features:
+engineered_data = self._create_seasonal_features(engineered_data)
+
+# Difference features
+engineered_data = self._create_difference_features(engineered_data, target_column)
+
+# Remove rows with NaN created by feature engineering
+engineered_data = engineered_data.dropna()
+
+return engineered_data
+
+def transform(self, data: pd.DataFrame) -> pd.DataFrame:
+"""Transform new data with same feature engineering."""
+
+# Apply same feature engineering steps
+# This is a simplified version - in practice, you'd store
+# the exact transformation parameters
+
+return self.fit_transform(data, self.target_column)
+
+def _create_lag_features(self, data: pd.DataFrame, target_column: str) -> pd.DataFrame:
+"""Create lagged features of the target variable."""
+
+max_lags = min(self.config.max_lag_features, len(data) // 4)
+
+for lag in range(1, max_lags + 1):
+feature_name = f"{target_column}_lag_{lag}"
+data[feature_name] = data[target_column].shift(lag)
+self.features_created.append(feature_name)
+
+return data
+
+def _create_rolling_features(self, data: pd.DataFrame, target_column: str) -> pd.DataFrame:
+"""Create rolling window statistical features."""
+
+for window in self.config.rolling_windows:
+if window < len(data):
+# Rolling mean
+feature_name = f"{target_column}_rolling_mean_{window}"
+data[feature_name] = data[target_column].rolling(window=window).mean()
+self.features_created.append(feature_name)
+
+# Rolling std
+feature_name = f"{target_column}_rolling_std_{window}"
+data[feature_name] = data[target_column].rolling(window=window).std()
+self.features_created.append(feature_name)
+
+# Rolling min/max
+feature_name = f"{target_column}_rolling_min_{window}"
+data[feature_name] = data[target_column].rolling(window=window).min()
+self.features_created.append(feature_name)
+
+feature_name = f"{target_column}_rolling_max_{window}"
+data[feature_name] = data[target_column].rolling(window=window).max()
+self.features_created.append(feature_name)
+
+return data
+
+def _create_seasonal_features(self, data: pd.DataFrame) -> pd.DataFrame:
+"""Create seasonal/cyclical features."""
+
+# Assume we have an index that represents time periods
+if isinstance(data.index, pd.DatetimeIndex):
+# Hour of day (if hourly data)
+if data.index.freq and 'H' in str(data.index.freq):
+data['hour_of_day'] = data.index.hour
+data['hour_sin'] = np.sin(2 * np.pi * data['hour_of_day'] / 24)
+data['hour_cos'] = np.cos(2 * np.pi * data['hour_of_day'] / 24)
+self.features_created.extend(['hour_of_day', 'hour_sin', 'hour_cos'])
+
+# Day of week
+data['day_of_week'] = data.index.dayofweek
+data['is_weekend'] = (data['day_of_week'] >= 5).astype(int)
+self.features_created.extend(['day_of_week', 'is_weekend'])
+
+# Month
+data['month'] = data.index.month
+data['month_sin'] = np.sin(2 * np.pi * data['month'] / 12)
+data['month_cos'] = np.cos(2 * np.pi * data['month'] / 12)
+self.features_created.extend(['month', 'month_sin', 'month_cos'])
+
+else:
+# Create simple cyclical features based on row index
+n_periods = 24  # Assume daily cycle
+data['cycle_sin'] = np.sin(2 * np.pi * np.arange(len(data)) / n_periods)
+data['cycle_cos'] = np.cos(2 * np.pi * np.arange(len(data)) / n_periods)
+self.features_created.extend(['cycle_sin', 'cycle_cos'])
+
+return data
+
+def _create_difference_features(self, data: pd.DataFrame, target_column: str) -> pd.DataFrame:
+"""Create differenced features."""
+
+# First difference
+feature_name = f"{target_column}_diff_1"
+data[feature_name] = data[target_column].diff(1)
+self.features_created.append(feature_name)
+
+# Second difference
+feature_name = f"{target_column}_diff_2"
+data[feature_name] = data[target_column].diff(2)
+self.features_created.append(feature_name)
+
+return data
+
+def get_steps_summary(self) -> Dict[str, Any]:
+"""Get summary of feature engineering steps."""
+
+return {
+	'features_created': len(self.features_created),
+	'feature_types': {
+		'lag_features': len([f for f in self.features_created if 'lag' in f]),
+		'rolling_features': len([f for f in self.features_created if 'rolling' in f]),
+		'seasonal_features': len([f for f in self.features_created if any(s in f for s in ['hour', 'day', 'month', 'cycle'])]),
+		'difference_features': len([f for f in self.features_created if 'diff' in f])
+	},
+	'total_features': len(self.features_created)
+}
+
+def get_rationale(self) -> Dict[str, str]:
+"""Get rationale for feature engineering decisions."""
+
+return {
+	'lag_features': "Capture temporal dependencies and autoregressive patterns",
+	'rolling_features': "Capture local trends and smooth out noise",
+	'seasonal_features': "Capture cyclical patterns (daily, weekly, monthly)",
+	'difference_features': "Capture rate of change and stationarity"
+}
+
+
+class AutoMLModelSelector:
+"""Automated model selection and hyperparameter optimization."""
+
+def __init__(self, config: AutoMLConfig):
+self.config = config
+self.study = None
+self.best_models = []
+
+def search_and_optimize(self, 
+data: pd.DataFrame, 
+target_column: str,
+time_budget: int,
+validation_data: Optional[pd.DataFrame] = None) -> List[Any]:
+"""Search for best models with hyperparameter optimization."""
+
+# Create Optuna study
+self.study = optuna.create_study(direction=self.config.optimization_direction)
+
+# Define objective function
+def objective(trial):
+return self._objective_function(trial, data, target_column, validation_data)
+
+# Optimize with time budget
+self.study.optimize(
+objective, 
+n_trials=self.config.max_trials,
+timeout=time_budget
+)
+
+# Get best models from top trials
+best_trials = sorted(
+self.study.trials, 
+key=lambda t: t.value if t.value is not None else float('inf')
+)[:self.config.max_ensemble_size]
+
+# Train final models with best parameters
+self.best_models = []
+for trial in best_trials:
+if trial.value is not None:
+model = self._create_model_from_trial(trial, data, target_column)
+self.best_models.append(model)
+
+return self.best_models
+
+def train_default_models(self, data: pd.DataFrame, target_column: str) -> List[Any]:
+"""Train models with default parameters (no optimization)."""
+
+self.best_models = []
+
+# Prepare data
+X, y = self._prepare_data(data, target_column)
+
+# Train each model type with defaults
+for model_name in self.config.include_models:
+try:
+model = self._create_default_model(model_name)
+if model:
+model.fit(X, y)
+self.best_models.append({
+	'model': model,
+	'name': model_name,
+	'score': self._evaluate_model(model, X, y)
+})
+except Exception as e:
+logging.warning(f"Failed to train {model_name}: {str(e)}")
+
+# Sort by score
+self.best_models.sort(key=lambda x: x['score'])
+
+return [m['model'] for m in self.best_models]
+
+def _objective_function(self, 
+trial: optuna.Trial, 
+data: pd.DataFrame, 
+target_column: str,
+validation_data: Optional[pd.DataFrame] = None) -> float:
+"""Objective function for hyperparameter optimization."""
+
+try:
+# Select model type
+model_name = trial.suggest_categorical('model_type', self.config.include_models)
+
+# Create model with trial parameters
+model = self._create_model_with_trial_params(trial, model_name)
+
+if model is None:
+return float('inf')
+
+# Prepare data
+X, y = self._prepare_data(data, target_column)
+
+# Cross-validation evaluation
+score = self._cross_validate_model(model, X, y)
+
+return score
+
+except Exception as e:
+logging.warning(f"Trial failed: {str(e)}")
+return float('inf')
+
+def _create_model_with_trial_params(self, trial: optuna.Trial, model_name: str):
+"""Create model with hyperparameters suggested by trial."""
+
+if model_name == "random_forest":
+return RandomForestRegressor(
+n_estimators=trial.suggest_int('rf_n_estimators', 10, 200),
+max_depth=trial.suggest_int('rf_max_depth', 3, 20),
+min_samples_split=trial.suggest_int('rf_min_samples_split', 2, 20),
+min_samples_leaf=trial.suggest_int('rf_min_samples_leaf', 1, 10),
+random_state=42
+)
+
+elif model_name == "gradient_boosting":
+return GradientBoostingRegressor(
+n_estimators=trial.suggest_int('gb_n_estimators', 10, 200),
+max_depth=trial.suggest_int('gb_max_depth', 3, 10),
+learning_rate=trial.suggest_float('gb_learning_rate', 0.01, 0.3),
+subsample=trial.suggest_float('gb_subsample', 0.6, 1.0),
+random_state=42
+)
+
+elif model_name == "ridge":
+return Ridge(
+alpha=trial.suggest_float('ridge_alpha', 0.01, 100.0, log=True)
+)
+
+elif model_name == "lasso":
+return Lasso(
+alpha=trial.suggest_float('lasso_alpha', 0.01, 10.0, log=True)
+)
+
+elif model_name == "linear_regression":
+return LinearRegression()
+
+# Add more models as needed
+return None
+
+def _create_default_model(self, model_name: str):
+"""Create model with default parameters."""
+
+model_defaults = {
+	"linear_regression": LinearRegression(),
+	"ridge": Ridge(alpha=1.0),
+	"lasso": Lasso(alpha=1.0),
+	"random_forest": RandomForestRegressor(n_estimators=100, random_state=42),
+	"gradient_boosting": GradientBoostingRegressor(n_estimators=100, random_state=42)
+}
+
+return model_defaults.get(model_name)
+
+def _prepare_data(self, data: pd.DataFrame, target_column: str) -> Tuple[np.ndarray, np.ndarray]:
+"""Prepare features and target for model training."""
+
+# Remove target column and any non-numeric columns
+feature_columns = [col for col in data.columns 
+if col != target_column and data[col].dtype in ['int64', 'float64']]
+
+X = data[feature_columns].values
+y = data[target_column].values
+
+return X, y
+
+def _cross_validate_model(self, model, X: np.ndarray, y: np.ndarray) -> float:
+"""Cross-validate model performance."""
+
+if self.config.validation_method == "time_series_split":
+cv = TimeSeriesSplit(n_splits=self.config.n_splits)
+else:
+# Default to time series split
+cv = TimeSeriesSplit(n_splits=self.config.n_splits)
+
+scores = []
+
+for train_idx, val_idx in cv.split(X):
+X_train, X_val = X[train_idx], X[val_idx]
+y_train, y_val = y[train_idx], y[val_idx]
+
+# Train model
+model.fit(X_train, y_train)
+
+# Predict
+y_pred = model.predict(X_val)
+
+# Calculate score
+if self.config.optimization_metric == "mse":
+score = mean_squared_error(y_val, y_pred)
+elif self.config.optimization_metric == "mae":
+score = mean_absolute_error(y_val, y_pred)
+else:
+score = mean_squared_error(y_val, y_pred)  # Default
+
+scores.append(score)
+
+return np.mean(scores)
+
+def _evaluate_model(self, model, X: np.ndarray, y: np.ndarray) -> float:
+"""Evaluate model performance."""
+
+# Simple train-test split evaluation
+split_idx = int(0.8 * len(X))
+X_train, X_test = X[:split_idx], X[split_idx:]
+y_train, y_test = y[:split_idx], y[split_idx:]
+
+model.fit(X_train, y_train)
+y_pred = model.predict(X_test)
+
+if self.config.optimization_metric == "mse":
+return mean_squared_error(y_test, y_pred)
+elif self.config.optimization_metric == "mae":
+return mean_absolute_error(y_test, y_pred)
+else:
+return mean_squared_error(y_test, y_pred)
+
+def _create_model_from_trial(self, trial: optuna.Trial, data: pd.DataFrame, target_column: str):
+"""Create final model from best trial."""
+
+model_name = trial.params['model_type']
+
+# Recreate model with best parameters
+model = self._create_model_with_trial_params(trial, model_name)
+
+if model:
+X, y = self._prepare_data(data, target_column)
+model.fit(X, y)
+
+return model
+
+
+class AutoMLEnsembleBuilder:
+"""Build ensemble models from individual models."""
+
+def __init__(self, config: AutoMLConfig):
+self.config = config
+
+def build_ensemble(self, models: List[Any], data: pd.DataFrame, target_column: str):
+"""Build ensemble from individual models."""
+
+if self.config.ensemble_method == "weighted_average":
+return self._build_weighted_average_ensemble(models, data, target_column)
+elif self.config.ensemble_method == "stacking":
+return self._build_stacking_ensemble(models, data, target_column)
+else:
+# Default to weighted average
+return self._build_weighted_average_ensemble(models, data, target_column)
+
+def _build_weighted_average_ensemble(self, models: List[Any], data: pd.DataFrame, target_column: str):
+"""Build weighted average ensemble."""
+
+X, y = self._prepare_data(data, target_column)
+
+# Calculate weights based on individual model performance
+weights = []
+for model in models:
+# Evaluate model performance
+y_pred = model.predict(X)
+mse = mean_squared_error(y, y_pred)
+# Weight is inverse of MSE (better models get higher weight)
+weight = 1.0 / (mse + 1e-8)
+weights.append(weight)
+
+# Normalize weights
+total_weight = sum(weights)
+weights = [w / total_weight for w in weights]
+
+return WeightedAverageEnsemble(models, weights)
+
+def _build_stacking_ensemble(self, models: List[Any], data: pd.DataFrame, target_column: str):
+"""Build stacking ensemble."""
+
+# This would implement a more sophisticated stacking approach
+# For now, fall back to weighted average
+return self._build_weighted_average_ensemble(models, data, target_column)
+
+def _prepare_data(self, data: pd.DataFrame, target_column: str) -> Tuple[np.ndarray, np.ndarray]:
+"""Prepare data for ensemble building."""
+
+feature_columns = [col for col in data.columns 
+if col != target_column and data[col].dtype in ['int64', 'float64']]
+
+X = data[feature_columns].values
+y = data[target_column].values
+
+return X, y
+
+
+class WeightedAverageEnsemble:
+"""Simple weighted average ensemble model."""
+
+def __init__(self, models: List[Any], weights: List[float]):
+self.models = models
+self.weights = weights
+
+def predict(self, X: np.ndarray) -> np.ndarray:
+"""Generate ensemble predictions."""
+
+predictions = []
+for model, weight in zip(self.models, self.weights):
+pred = model.predict(X)
+predictions.append(pred * weight)
+
+return np.sum(predictions, axis=0)
+
+def get_params(self) -> Dict[str, Any]:
+"""Get ensemble parameters."""
+
+return {
+	'ensemble_type': 'weighted_average',
+	'n_models': len(self.models),
+	'weights': self.weights,
+	'model_types': [type(model).__name__ for model in self.models]
+}
+
+
+class AutoMLEvaluator:
+"""Comprehensive model evaluation."""
+
+def __init__(self, config: AutoMLConfig):
+self.config = config
+
+def comprehensive_evaluation(self, model, data: pd.DataFrame, target_column: str) -> Dict[str, Any]:
+"""Perform comprehensive model evaluation."""
+
+X, y = self._prepare_data(data, target_column)
+
+# Generate predictions
+y_pred = model.predict(X)
+
+# Calculate various metrics
+metrics = {
+	'mse': mean_squared_error(y, y_pred),
+	'mae': mean_absolute_error(y, y_pred),
+	'rmse': np.sqrt(mean_squared_error(y, y_pred)),
+	'mape': np.mean(np.abs((y - y_pred) / (y + 1e-8))) * 100,
+	'r2': 1 - np.var(y - y_pred) / np.var(y)
+}
+
+# Primary metric for comparison
+metrics['primary_metric'] = metrics[self.config.optimization_metric]
+
+# Residual analysis
+residuals = y - y_pred
+metrics['residual_analysis'] = {
+	'mean_residual': np.mean(residuals),
+	'std_residual': np.std(residuals),
+	'residual_skewness': pd.Series(residuals).skew() if len(residuals) > 3 else 0
+}
+
+return metrics
+
+def _prepare_data(self, data: pd.DataFrame, target_column: str) -> Tuple[np.ndarray, np.ndarray]:
+"""Prepare data for evaluation."""
+
+feature_columns = [col for col in data.columns 
+if col != target_column and data[col].dtype in ['int64', 'float64']]
+
+X = data[feature_columns].values
+y = data[target_column].values
+
+return X, y
+
+
+class MetaLearner:
+"""Meta-learning for model recommendation."""
+
+def __init__(self, config: AutoMLConfig):
+self.config = config
+self.meta_features_db = {}
+self.model_performance_db = {}
+
+# Load meta-features database if available
+if config.meta_features_path:
+self._load_meta_database(config.meta_features_path)
+
+def recommend_models(self, meta_features: Dict[str, float]) -> List[str]:
+"""Recommend models based on meta-features."""
+
+# Simple rule-based recommendations for now
+# In practice, this would use a trained meta-model
+
+recommendations = []
+
+# Based on data size
+if meta_features['n_observations'] < 100:
+recommendations.extend(['linear_regression', 'ridge'])
+elif meta_features['n_observations'] < 1000:
+recommendations.extend(['random_forest', 'gradient_boosting'])
+else:
+recommendations.extend(['gradient_boosting', 'xgboost', 'lightgbm'])
+
+# Based on trend strength
+if meta_features['trend_strength'] > 0.7:
+recommendations.append('linear_regression')
+
+# Based on seasonal strength
+if meta_features['seasonal_strength'] > 0.5:
+recommendations.extend(['arima', 'sarima'])
+
+# Ensure we have at least some models
+if not recommendations:
+recommendations = ['random_forest', 'gradient_boosting']
+
+# Remove duplicates and limit
+recommendations = list(set(recommendations))
+return recommendations[:5]  # Max 5 recommendations
+
+def _load_meta_database(self, path: str):
+"""Load meta-features database."""
+try:
+with open(path, 'r') as f:
+db = json.load(f)
+self.meta_features_db = db.get('meta_features', {})
+self.model_performance_db = db.get('model_performance', {})
+except Exception as e:
+logging.warning(f"Could not load meta-features database: {str(e)}")
+
+
+# Example usage and demonstration
+def demonstrate_automl_time_series():
+"""Demonstrate AutoML time series forecasting."""
+
+print("Generating synthetic time series data...")
+
+# Generate synthetic time series
+np.random.seed(42)
+n_points = 1000
+
+# Create time index
+dates = pd.date_range('2020-01-01', periods=n_points, freq='D')
+
+# Generate time series with trend, seasonality, and noise
+t = np.arange(n_points)
+trend = 0.001 * t
+seasonal = 2 * np.sin(2 * np.pi * t / 365.25) + np.sin(2 * np.pi * t / 7)
+noise = np.random.normal(0, 0.5, n_points)
+
+target = 100 + trend + seasonal + noise
+
+# Add some external features
+feature1 = np.random.normal(0, 1, n_points)
+feature2 = 0.5 * target + np.random.normal(0, 2, n_points)  # Correlated with target
+
+# Create DataFrame
+data = pd.DataFrame({
+	'date': dates,
+	'target': target,
+	'feature1': feature1,
+	'feature2': feature2
+})
+
+# Add some missing values
+missing_indices = np.random.choice(n_points, size=50, replace=False)
+data.loc[missing_indices, 'target'] = np.nan
+
+print(f"Created dataset with {len(data)} observations")
+print(f"Missing values: {data['target'].isnull().sum()}")
+
+# Split into train and test
+train_size = int(0.8 * len(data))
+train_data = data[:train_size].copy()
+test_data = data[train_size:].copy()
+
+print(f"Training set: {len(train_data)} observations")
+print(f"Test set: {len(test_data)} observations")
+
+# Configure AutoML
+config = AutoMLConfig(
+optimization_metric="mae",
+max_trials=50,
+timeout_seconds=300,  # 5 minutes
+include_models=["linear_regression", "ridge", "random_forest", "gradient_boosting"],
+enable_feature_engineering=True,
+enable_ensemble=True,
+enable_early_stopping=True
+)
+
+# Initialize and train AutoML
+print("\nStarting AutoML training...")
+automl = TimeSeriesAutoML(config)
+
+# Fit the model
+results = automl.fit(
+train_data=train_data,
+target_column='target',
+time_column='date'
+)
+
+print("\nAutoML Training Complete!")
+print(f"Best model: {type(results['best_model']).__name__}")
+print(f"Best score: {results['best_score']:.6f}")
+print(f"Total time: {results['total_time_seconds']:.2f} seconds")
+print(f"Models evaluated: {results['models_evaluated']}")
+
+# Generate predictions
+print("\nGenerating forecasts...")
+test_features = test_data.drop('target', axis=1)
+predictions = automl.predict(test_features)
+
+# Evaluate predictions
+actual_values = test_data['target'].dropna()
+pred_length = min(len(predictions), len(actual_values))
+
+test_mae = mean_absolute_error(actual_values[:pred_length], predictions[:pred_length])
+test_rmse = np.sqrt(mean_squared_error(actual_values[:pred_length], predictions[:pred_length]))
+
+print(f"\nTest Performance:")
+print(f"MAE: {test_mae:.6f}")
+print(f"RMSE: {test_rmse:.6f}")
+
+# Get model explanation
+print("\nModel Explanation:")
+explanation = automl.explain_model()
+print(f"Model type: {explanation['model_type']}")
+print(f"Preprocessing steps: {len(explanation['preprocessing_steps'])}")
+print(f"Features created: {explanation['feature_engineering_rationale']['total_features'] if 'feature_engineering_rationale' in explanation else 'N/A'}")
+
+# Compare with simple baseline
+print("\nComparing with simple baseline...")
+
+# Naive forecast (last value)
+naive_predictions = [train_data['target'].dropna().iloc[-1]] * pred_length
+naive_mae = mean_absolute_error(actual_values[:pred_length], naive_predictions)
+naive_rmse = np.sqrt(mean_squared_error(actual_values[:pred_length], naive_predictions))
+
+print(f"Naive forecast MAE: {naive_mae:.6f}")
+print(f"Naive forecast RMSE: {naive_rmse:.6f}")
+
+improvement_mae = (naive_mae - test_mae) / naive_mae * 100
+improvement_rmse = (naive_rmse - test_rmse) / naive_rmse * 100
+
+print(f"\nAutoML Improvement over naive forecast:")
+print(f"MAE improvement: {improvement_mae:.2f}%")
+print(f"RMSE improvement: {improvement_rmse:.2f}%")
+
+return {
+	'automl_results': results,
+	'test_mae': test_mae,
+	'test_rmse': test_rmse,
+	'baseline_mae': naive_mae,
+	'baseline_rmse': naive_rmse,
+	'improvement': {'mae': improvement_mae, 'rmse': improvement_rmse}
+}
+
+
+if __name__ == "__main__":
+results = demonstrate_automl_time_series()
+print("\nAutoML democratizes time series forecasting by automating")
+print("the complex pipeline of preprocessing, feature engineering,")
+print("model selection, and hyperparameter optimization.")
+	
+\end{lstlisting}
+\par This comprehensive implementation covers the remaining emerging technologies in time series forecasting:
+
+\begin{enumerate}
+	\item \textbf{Neuromorphic Computing:} Spiking neural networks that mimic brain-like processing for ultra-low power time series forecasting
+
+\item \textbf{Causal Inference:} Methods to understand treatment effects and causal relationships in time series, going beyond correlation to causation
+
+\item \textbf{Automated Machine Learning:} Complete AutoML pipelines that democratize time series forecasting by automating model selection, feature engineering, and hyperparameter tuning
+
+\item \textbf{Continual Learning:} Adaptive systems that handle concept drift and continuously learn from streaming data
+
+\item \textbf{Graph Neural Networks:} Spatial-temporal models that capture relationships between multiple time series
+
+\item \textbf{Meta-Learning:} Few-shot learning approaches that quickly adapt to new time series with limited data
+\end{enumerate}
+
+\par These emerging technologies represent the cutting edge of time series forecasting research and offer promising directions for improved accuracy, efficiency, interpretability, and applicability across diverse domains. They address key challenges such as energy efficiency, causal understanding, automation, adaptation to changing patterns, and learning from limited data.

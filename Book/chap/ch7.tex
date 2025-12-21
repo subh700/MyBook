@@ -1,0 +1,1051 @@
+\setchapterpreamble[u]{\margintoc}
+\chapter{Stationarity and Mathematical Transformations}
+\par  Stationarity is fundamental to many time series analysis techniques, yet achieving it requires sophisticated understanding of transformation methods and their implications for downstream analysis. This chapter explores both traditional and modern approaches to stationarity transformation, with emphasis on preserving interpretability while meeting mathematical requirements.
+
+\section{Understanding Stationarity in Depth}
+\subsection{Mathematical Foundations}
+\textbf{Strict Stationarity:} A time series ${X_t}$ is strictly stationary if the joint distribution of $(X_{t1}, X_{t2}, ..., X_{tk})$ is identical to $(X_{t1+h}, X_{t2+h}, ..., X_{tk+h})$ for all $t1, t2, ..., tk$ and $h$.
+
+\textbf{Weak Stationarity (Covariance Stationarity):} A time series is weakly stationary if:
+\begin{align}
+	\mathbb{E}[X_t] &= \mu \hspace{1cm} \text{(mean is constant)} \\
+	\mathrm{Var}[X_t] &= \sigma^2 \hspace{0.7cm} \text{(variance is constant)} \\
+	\mathrm{Cov}[X_t, X_{t+h}] &= \gamma(h) \hspace{0.2cm} \text{(autocovariance depends only on lag $h$)}
+\end{align}
+\textbf{Trend Stationarity:} The series can be written as \( X_t = f(t) + Y_t \) where \( f(t) \) is a deterministic trend and \( Y_t \) is stationary.
+
+
+\subsection{Practical Stationarity Assessment}
+\textbf{Comprehensive Stationarity Testing Framework:}
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/7.1%20Comprehensive%20Stationarity%20Testing%20Framework.py
+	}
+\end{marginfigure}
+\begin{lstlisting}[style=mypython]
+def comprehensive_stationarity_assessment(data, max_lags=24, seasonal_period=None):
+"""
+Multi-faceted stationarity assessment using statistical tests and visual methods.
+"""
+from statsmodels.tsa.stattools import adfuller, kpss
+from statsmodels.stats.diagnostic import het_white
+from scipy import stats
+
+results = {
+	'statistical_tests': {},
+	'visual_indicators': {},
+	'recommendations': []
+}
+
+# Augmented Dickey-Fuller test
+adf_result = adfuller(data.dropna(), maxlag=max_lags, regression='ct')
+results['statistical_tests']['adf'] = {
+	'statistic': adf_result[0],
+	'p_value': adf_result[1],
+	'critical_values': adf_result[4],
+	'conclusion': 'stationary' if adf_result[1] < 0.05 else 'non_stationary'
+}
+
+# KPSS test (null hypothesis: stationary)
+kpss_result = kpss(data.dropna(), regression='ct', nlags='auto')
+results['statistical_tests']['kpss'] = {
+	'statistic': kpss_result[0],
+	'p_value': kpss_result[1],
+	'critical_values': kpss_result[3],
+	'conclusion': 'stationary' if kpss_result[1] > 0.05 else 'non_stationary'
+}
+
+# Variance stability test (rolling window approach)
+window_size = min(len(data) // 4, 100)
+rolling_var = data.rolling(window=window_size).var().dropna()
+
+if len(rolling_var) > 10:
+# Test for constant variance using Levene's test
+split_point = len(rolling_var) // 2
+var_test = stats.levene(
+rolling_var.iloc[:split_point], 
+rolling_var.iloc[split_point:]
+)
+results['statistical_tests']['variance_stability'] = {
+	'statistic': var_test.statistic,
+	'p_value': var_test.pvalue,
+	'conclusion': 'stable_variance' if var_test.pvalue > 0.05 else 'heteroscedastic'
+}
+
+# Mean stability assessment
+mean_changes = detect_mean_changes(data, min_segment_length=window_size)
+results['statistical_tests']['mean_stability'] = {
+	'change_points': mean_changes,
+	'conclusion': 'stable_mean' if len(mean_changes) == 0 else 'changing_mean'
+}
+
+# Seasonal unit root test (if seasonal period specified)
+if seasonal_period:
+try:
+from statsmodels.tsa.seasonal import seasonal_decompose
+seasonal_component = seasonal_decompose(
+data.dropna(), 
+period=seasonal_period, 
+model='additive'
+).seasonal
+
+# Test stationarity of seasonal component
+seasonal_adf = adfuller(seasonal_component.dropna())
+results['statistical_tests']['seasonal_stationarity'] = {
+	'p_value': seasonal_adf[1],
+	'conclusion': 'seasonal_stationary' if seasonal_adf[1] < 0.05 else 'seasonal_non_stationary'
+}
+except:
+results['statistical_tests']['seasonal_stationarity'] = {
+	'conclusion': 'test_failed'
+}
+
+# Generate recommendations
+adf_stationary = results['statistical_tests']['adf']['conclusion'] == 'stationary'
+kpss_stationary = results['statistical_tests']['kpss']['conclusion'] == 'stationary'
+
+if adf_stationary and kpss_stationary:
+results['overall_conclusion'] = 'stationary'
+results['recommendations'].append('Data appears stationary - no transformation needed')
+elif not adf_stationary and not kpss_stationary:
+results['overall_conclusion'] = 'non_stationary'
+results['recommendations'].append('Data is non-stationary - consider differencing or detrending')
+else:
+results['overall_conclusion'] = 'mixed_signals'
+results['recommendations'].append('Mixed test results - investigate trend vs. stochastic non-stationarity')
+
+# Specific recommendations based on test results
+if 'variance_stability' in results['statistical_tests']:
+if results['statistical_tests']['variance_stability']['conclusion'] == 'heteroscedastic':
+results['recommendations'].append('Consider variance-stabilizing transformation (log, Box-Cox)')
+
+if 'mean_stability' in results['statistical_tests']:
+if results['statistical_tests']['mean_stability']['conclusion'] == 'changing_mean':
+results['recommendations'].append('Detected mean shifts - consider structural break modeling')
+
+return results
+
+def detect_mean_changes(data, min_segment_length=30, significance_level=0.05):
+"""Detect structural breaks in mean using recursive segmentation."""
+from scipy import stats
+import numpy as np
+
+def test_break(series, break_point):
+"""Test for significant mean difference at break point."""
+before = series[:break_point]
+after = series[break_point:]
+
+if len(before) < min_segment_length or len(after) < min_segment_length:
+return False, 1.0
+
+t_stat, p_val = stats.ttest_ind(before, after)
+return p_val < significance_level, p_val
+
+def find_breaks_recursive(series, start_idx=0):
+"""Recursively find break points."""
+if len(series) < 2 * min_segment_length:
+return []
+
+breaks = []
+best_break = None
+best_p_val = 1.0
+
+# Test potential break points
+for i in range(min_segment_length, len(series) - min_segment_length):
+is_break, p_val = test_break(series, i)
+if is_break and p_val < best_p_val:
+best_break = i
+best_p_val = p_val
+
+if best_break is not None:
+breaks.append(start_idx + best_break)
+# Recursively search segments
+left_breaks = find_breaks_recursive(series[:best_break], start_idx)
+right_breaks = find_breaks_recursive(series[best_break:], start_idx + best_break)
+breaks.extend(left_breaks)
+breaks.extend(right_breaks)
+
+return sorted(breaks)
+
+return find_breaks_recursive(data.values)
+\end{lstlisting}
+
+
+\section{Transformation Techniques}
+\subsection{Box-Cox Transformation Family}
+\textbf{Optimal \(\lambda\) Parameter Selection:}
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/7.2%20Optimal%20%CE%BB%20Parameter%20Selection.py
+	}
+\end{marginfigure}
+\begin{lstlisting}[style=mypython] def def optimal_box_cox_transformation(data, lambda_range=(-2, 2), method='mle'):
+	"""
+	Find optimal Box-Cox transformation parameter using multiple criteria.
+	"""
+	from scipy import stats
+	from scipy.optimize import minimize_scalar
+	from statsmodels.tsa.stattools import adfuller
+	
+	# Remove zeros and negative values for Box-Cox
+	positive_data = data[data > 0]
+	
+	if len(positive_data) < len(data) * 0.8:
+	print(f"Warning: {len(data) - len(positive_data)} non-positive values removed")
+	
+	results = {}
+	
+	# Method 1: Maximum Likelihood Estimation
+	if method in ['mle', 'all']:
+	# Using scipy's built-in Box-Cox
+	transformed_mle, lambda_mle = stats.boxcox(positive_data)
+	
+	results['mle'] = {
+		'lambda': lambda_mle,
+		'transformed_data': transformed_mle,
+		'log_likelihood': _boxcox_log_likelihood(positive_data, lambda_mle)
+	}
+	
+	# Method 2: Stationarity-based optimization
+	if method in ['stationarity', 'all']:
+	def stationarity_objective(lam):
+	if lam == 0:
+	transformed = np.log(positive_data)
+	else:
+	transformed = (positive_data**lam - 1) / lam
+	
+	# Return negative p-value from ADF test (to maximize stationarity)
+	adf_result = adfuller(transformed, autolag='AIC')
+	return -adf_result[1]  # Negative p-value for minimization
+	
+	opt_result = minimize_scalar(
+	stationarity_objective, 
+	bounds=lambda_range, 
+	method='bounded'
+	)
+	
+	lambda_stat = opt_result.x
+	if lambda_stat == 0:
+	transformed_stat = np.log(positive_data)
+	else:
+	transformed_stat = (positive_data**lambda_stat - 1) / lambda_stat
+	
+	results['stationarity'] = {
+		'lambda': lambda_stat,
+		'transformed_data': transformed_stat,
+		'adf_p_value': -opt_result.fun
+	}
+	
+	# Method 3: Variance stabilization
+	if method in ['variance', 'all']:
+	def variance_objective(lam):
+	if lam == 0:
+	transformed = np.log(positive_data)
+	else:
+	transformed = (positive_data**lam - 1) / lam
+	
+	# Calculate coefficient of variation of rolling variance
+	rolling_var = pd.Series(transformed).rolling(window=20).var().dropna()
+	if len(rolling_var) < 10:
+	return float('inf')
+	
+	cv = rolling_var.std() / rolling_var.mean()
+	return cv
+	
+	opt_result = minimize_scalar(
+	variance_objective,
+	bounds=lambda_range,
+	method='bounded'
+	)
+	
+	lambda_var = opt_result.x
+	if lambda_var == 0:
+	transformed_var = np.log(positive_data)
+	else:
+	transformed_var = (positive_data**lambda_var - 1) / lambda_var
+	
+	results['variance'] = {
+		'lambda': lambda_var,
+		'transformed_data': transformed_var,
+		'variance_stability': opt_result.fun
+	}
+	
+	# Return best result based on method
+	if method == 'all':
+	return results
+	else:
+	return results[method]
+	
+	def _boxcox_log_likelihood(data, lam):
+	"""Calculate log-likelihood for Box-Cox transformation."""
+	n = len(data)
+	
+	if lam == 0:
+	transformed = np.log(data)
+	else:
+	transformed = (data**lam - 1) / lam
+	
+	# Log-likelihood calculation
+	log_data_sum = np.sum(np.log(data))
+	residual_sum_squares = np.sum((transformed - np.mean(transformed))**2)
+	
+	log_likelihood = (lam - 1) * log_data_sum - (n/2) * np.log(residual_sum_squares/n)
+	
+	return log_likelihood
+\end{lstlisting}
+
+\subsection{Advanced Differencing Methods}
+\textbf{Fractional Differencing:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/7.2%20Fractional%20Differencing.py
+	}
+\end{marginfigure}
+\begin{lstlisting}[style=mypython] def def fractional_differencing(data, d=0.5, threshold=1e-5):
+	"""
+	Apply fractional differencing to achieve stationarity while preserving memory.
+	
+	The fractional difference operator is defined as:
+	(1-L)^d X_t where L is the lag operator and d can be non-integer.
+	"""
+	
+	def get_weights(d, size):
+	"""Calculate fractional differencing weights."""
+	weights = np.zeros(size)
+	weights[0] = 1
+	
+	for k in range(1, size):
+	weights[k] = -weights[k-1] * (d - k + 1) / k
+	
+	# Truncate weights below threshold
+	if abs(weights[k]) < threshold:
+	return weights[:k]
+	
+	return weights
+	
+	# Calculate weights
+	weights = get_weights(d, len(data))
+	
+	# Apply fractional differencing
+	fractionally_differenced = np.zeros(len(data))
+	
+	for i in range(len(weights), len(data)):
+	fractionally_differenced[i] = np.dot(weights, data[i-len(weights)+1:i+1][::-1])
+	
+	# Return as pandas Series with appropriate index
+	result = pd.Series(
+	fractionally_differenced[len(weights):], 
+	index=data.index[len(weights):]
+	)
+	
+	return result, weights
+	
+	def adaptive_differencing(data, max_differences=3, seasonal_period=None):
+	"""
+	Automatically determine optimal differencing order using information criteria.
+	"""
+	from statsmodels.tsa.stattools import adfuller
+	from statsmodels.tsa.arima.model import ARIMA
+	
+	results = {}
+	current_data = data.copy()
+	
+	# Test regular differencing
+	for d in range(max_differences + 1):
+	try:
+	# Apply d-order differencing
+	if d == 0:
+	test_data = current_data
+	else:
+	test_data = current_data.diff(periods=1).dropna()
+	current_data = test_data
+	
+	# Stationarity test
+	adf_result = adfuller(test_data.dropna(), autolag='AIC')
+	
+	# Fit ARIMA model to get information criteria
+	try:
+	model = ARIMA(test_data.dropna(), order=(1, 0, 1))
+	fitted = model.fit()
+	aic = fitted.aic
+	bic = fitted.bic
+	except:
+	aic = float('inf')
+	bic = float('inf')
+	
+	results[f'regular_d_{d}'] = {
+		'data': test_data,
+		'adf_statistic': adf_result[0],
+		'adf_p_value': adf_result[1],
+		'aic': aic,
+		'bic': bic,
+		'is_stationary': adf_result[1] < 0.05
+	}
+	
+	except Exception as e:
+	results[f'regular_d_{d}'] = {
+		'error': str(e)
+	}
+	
+	# Test seasonal differencing if period specified
+	if seasonal_period:
+	current_data = data.copy()
+	
+	for D in range(2):  # Usually 0 or 1 seasonal difference is sufficient
+	try:
+	if D == 0:
+	test_data = current_data
+	else:
+	test_data = current_data.diff(periods=seasonal_period).dropna()
+	
+	# Apply regular differencing on seasonally differenced data
+	for d in range(2):
+	if d > 0:
+	final_data = test_data.diff(periods=1).dropna()
+	else:
+	final_data = test_data
+	
+	if len(final_data) < 10:
+	continue
+	
+	adf_result = adfuller(final_data.dropna(), autolag='AIC')
+	
+	try:
+	model = ARIMA(final_data.dropna(), order=(1, 0, 1))
+	fitted = model.fit()
+	aic = fitted.aic
+	bic = fitted.bic
+	except:
+	aic = float('inf')
+	bic = float('inf')
+	
+	results[f'seasonal_D_{D}_d_{d}'] = {
+		'data': final_data,
+		'adf_statistic': adf_result[0],
+		'adf_p_value': adf_result[1],
+		'aic': aic,
+		'bic': bic,
+		'is_stationary': adf_result[1] < 0.05
+	}
+	
+	except Exception as e:
+	results[f'seasonal_D_{D}_d_0'] = {
+		'error': str(e)
+	}
+	
+	# Find optimal differencing based on criteria
+	best_config = find_optimal_differencing(results)
+	
+	return results, best_config
+	
+	def find_optimal_differencing(results):
+	"""Find optimal differencing configuration based on multiple criteria."""
+	
+	# Filter valid results
+	valid_results = {k: v for k, v in results.items() 
+		if 'error' not in v and 'is_stationary' in v}
+	
+	if not valid_results:
+	return None
+	
+	# Scoring function combining stationarity, AIC, and parsimony
+	def score_configuration(config_name, config_data):
+	score = 0
+	
+	# Stationarity bonus
+	if config_data['is_stationary']:
+	score += 100
+	
+	# Lower AIC is better
+	if config_data['aic'] != float('inf'):
+	score -= config_data['aic'] / 100  # Normalize AIC contribution
+	
+	# Parsimony bonus (prefer fewer differences)
+	d_count = config_name.count('_d_') + config_name.count('_D_')
+	score -= d_count * 10  # Penalty for complexity
+	
+	# Strong stationarity bonus (lower p-value)
+	if config_data['adf_p_value'] < 0.01:
+	score += 50
+	elif config_data['adf_p_value'] < 0.05:
+	score += 25
+	
+	return score
+	
+	# Score all configurations
+	scored_configs = {}
+	for name, data in valid_results.items():
+	scored_configs[name] = {
+		'score': score_configuration(name, data),
+		'config_data': data
+	}
+	
+	# Find best configuration
+	best_name = max(scored_configs.keys(), key=lambda k: scored_configs[k]['score'])
+	
+	return {
+		'best_configuration': best_name,
+		'score': scored_configs[best_name]['score'],
+		'transformed_data': scored_configs[best_name]['config_data']['data'],
+		'all_scores': {k: v['score'] for k, v in scored_configs.items()}
+	}
+\end{lstlisting}
+
+\section{Modern Transformation Approaches}
+\subsection{Empirical Mode Decomposition (EMD)}
+\textbf{Adaptive EMD for Non-Linear Time Series:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/7.3%20Adaptive%20EMD%20for%20Non-Linear%20Time%20Series.py
+	}
+\end{marginfigure}
+\begin{lstlisting}[style=mypython] def def empirical_mode_decomposition(data, max_imfs=10, stopping_criterion='sd', sd_threshold=0.2):
+	"""
+	Perform Empirical Mode Decomposition to extract Intrinsic Mode Functions.
+	Particularly effective for non-linear and non-stationary time series.
+	"""
+	
+	def find_extrema(signal):
+	"""Find local maxima and minima."""
+	from scipy.signal import find_peaks
+	
+	# Find peaks (maxima)
+	peaks, _ = find_peaks(signal)
+	
+	# Find troughs (minima) by finding peaks of inverted signal
+	troughs, _ = find_peaks(-signal)
+	
+	return peaks, troughs
+	
+	def cubic_spline_interpolation(x, y, x_new):
+	"""Cubic spline interpolation."""
+	from scipy.interpolate import interp1d
+	
+	if len(x) < 4:  # Need at least 4 points for cubic spline
+	if len(x) >= 2:
+	f = interp1d(x, y, kind='linear', bounds_error=False, fill_value='extrapolate')
+	else:
+	return np.full_like(x_new, np.mean(y))
+	else:
+	f = interp1d(x, y, kind='cubic', bounds_error=False, fill_value='extrapolate')
+	
+	return f(x_new)
+	
+	def sifting_process(signal, max_iterations=1000):
+	"""Extract one Intrinsic Mode Function using sifting process."""
+	
+	h = signal.copy()
+	
+	for iteration in range(max_iterations):
+	# Find extrema
+	peaks, troughs = find_extrema(h)
+	
+	# Check if we can continue (need at least 2 peaks and 2 troughs)
+	if len(peaks) < 2 or len(troughs) < 2:
+	break
+	
+	# Create time indices
+	time_indices = np.arange(len(h))
+	
+	# Interpolate upper and lower envelopes
+	upper_envelope = cubic_spline_interpolation(peaks, h[peaks], time_indices)
+	lower_envelope = cubic_spline_interpolation(troughs, h[troughs], time_indices)
+	
+	# Calculate mean envelope
+	mean_envelope = (upper_envelope + lower_envelope) / 2
+	
+	# Update h
+	h_new = h - mean_envelope
+	
+	# Check stopping criterion
+	if stopping_criterion == 'sd':
+	# Standard deviation criterion
+	sd = np.sum((h - h_new)**2) / np.sum(h**2)
+	if sd < sd_threshold:
+	break
+	elif stopping_criterion == 'consecutive_extrema':
+	# Number of extrema criterion
+	new_peaks, new_troughs = find_extrema(h_new)
+	total_extrema = len(new_peaks) + len(new_troughs)
+	zero_crossings = np.sum(np.diff(np.signbit(h_new)))
+	
+	if abs(total_extrema - zero_crossings) <= 1:
+	break
+	
+	h = h_new
+	
+	return h
+	
+	# Initialize
+	imfs = []
+	residual = data.values.copy()
+	
+	# Extract IMFs
+	for i in range(max_imfs):
+	# Perform sifting to extract IMF
+	imf = sifting_process(residual)
+	
+	# Check if IMF is valid (should be oscillatory)
+	peaks, troughs = find_extrema(imf)
+	
+	if len(peaks) < 2 and len(troughs) < 2:
+	# No more oscillatory components
+	break
+	
+	imfs.append(imf)
+	
+	# Update residual
+	residual = residual - imf
+	
+	# Check if residual is monotonic (stopping criterion)
+	peaks_res, troughs_res = find_extrema(residual)
+	if len(peaks_res) + len(troughs_res) < 3:
+	break
+	
+	# Add final residual as trend
+	imfs.append(residual)
+	
+	# Convert to DataFrame for easier handling
+	imf_df = pd.DataFrame(
+	np.array(imfs).T, 
+	index=data.index,
+	columns=[f'IMF_{i+1}' for i in range(len(imfs)-1)] + ['Residual']
+	)
+	
+	return imf_df
+	
+	def emd_based_stationarity_transformation(data, target_imfs='adaptive'):
+	"""
+	Use EMD to achieve stationarity by selecting appropriate IMF combinations.
+	"""
+	
+	# Perform EMD
+	imf_df = empirical_mode_decomposition(data)
+	
+	# Analyze stationarity of each component
+	stationarity_results = {}
+	
+	for col in imf_df.columns:
+	component = imf_df[col].dropna()
+	if len(component) > 10:
+	adf_result = adfuller(component, autolag='AIC')
+	stationarity_results[col] = {
+		'adf_p_value': adf_result[1],
+		'is_stationary': adf_result[1] < 0.05,
+		'component_data': component
+	}
+	
+	# Select components based on strategy
+	if target_imfs == 'adaptive':
+	# Select stationary IMFs and difference non-stationary ones
+	transformed_components = []
+	
+	for col, results in stationarity_results.items():
+	if results['is_stationary'] or col == 'Residual':
+	transformed_components.append(results['component_data'])
+	else:
+	# Apply differencing to non-stationary IMFs
+	differenced = results['component_data'].diff().dropna()
+	if len(differenced) > 0:
+	# Extend to match original length
+	extended_diff = pd.Series(
+	np.concatenate([[0], differenced]), 
+	index=results['component_data'].index
+	)
+	transformed_components.append(extended_diff)
+	
+	# Reconstruct series from transformed components
+	min_length = min(len(comp) for comp in transformed_components)
+	aligned_components = [comp.iloc[:min_length] for comp in transformed_components]
+	
+	transformed_series = sum(aligned_components)
+	
+	elif target_imfs == 'high_frequency_only':
+	# Use only high-frequency IMFs (typically first few IMFs)
+	n_hf_imfs = min(3, len(imf_df.columns) - 1)  # Exclude residual
+	hf_cols = [f'IMF_{i+1}' for i in range(n_hf_imfs)]
+	
+	transformed_series = imf_df[hf_cols].sum(axis=1)
+	
+	else:
+	# Use specified IMFs
+	if isinstance(target_imfs, list):
+	available_cols = [col for col in target_imfs if col in imf_df.columns]
+	transformed_series = imf_df[available_cols].sum(axis=1)
+	else:
+	raise ValueError("target_imfs must be 'adaptive', 'high_frequency_only', or list of IMF names")
+	
+	return {
+		'transformed_series': transformed_series,
+		'imf_components': imf_df,
+		'stationarity_analysis': stationarity_results,
+		'transformation_method': target_imfs
+	}
+\end{lstlisting}
+
+\subsection{Wavelet-Based Transformations}
+\textbf{Multi-Resolution Analysis for Stationarity:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/7.3%20Multi-Resolution%20Analysis%20for%20Stationarity.py
+	}
+\end{marginfigure}
+
+\begin{lstlisting}[style=mypython] def def wavelet_stationarity_transformation(data, wavelet='db4', levels=None, reconstruction_strategy='adaptive'):
+	"""
+	Use discrete wavelet transform for stationarity transformation.
+	Particularly effective for data with time-varying characteristics.
+	"""
+	import pywt
+	
+	# Determine decomposition levels
+	if levels is None:
+	levels = min(6, int(np.log2(len(data))))
+	
+	# Perform wavelet decomposition
+	coeffs = pywt.wavedec(data.values, wavelet, level=levels)
+	
+	# Analyze stationarity of each level
+	level_analysis = {}
+	
+	# Approximation coefficients (low frequency)
+	approx_coeffs = coeffs[0]
+	if len(approx_coeffs) > 10:
+	adf_result = adfuller(approx_coeffs, autolag='AIC')
+	level_analysis['approximation'] = {
+		'coefficients': approx_coeffs,
+		'adf_p_value': adf_result[1],
+		'is_stationary': adf_result[1] < 0.05,
+		'frequency_content': 'low'
+	}
+	
+	# Detail coefficients (high frequency)
+	for i, detail_coeffs in enumerate(coeffs[1:], 1):
+	if len(detail_coeffs) > 10:
+	adf_result = adfuller(detail_coeffs, autolag='AIC')
+	level_analysis[f'detail_{i}'] = {
+		'coefficients': detail_coeffs,
+		'adf_p_value': adf_result[1],
+		'is_stationary': adf_result[1] < 0.05,
+		'frequency_content': f'band_{i}'
+	}
+	
+	# Apply reconstruction strategy
+	if reconstruction_strategy == 'adaptive':
+	# Reconstruct using stationary components and differenced non-stationary ones
+	modified_coeffs = coeffs.copy()
+	
+	# Handle approximation coefficients
+	if 'approximation' in level_analysis:
+	if not level_analysis['approximation']['is_stationary']:
+	# Apply differencing to approximation coefficients
+	approx_diff = np.diff(coeffs[0])
+	# Pad to maintain length
+	modified_coeffs[0] = np.concatenate([[coeffs[0][0]], approx_diff])
+	
+	# Detail coefficients are typically already stationary
+	# (high-frequency components are often stationary by nature)
+	
+	# Reconstruct signal
+	reconstructed = pywt.waverec(modified_coeffs, wavelet)
+	
+	# Trim to original length if necessary
+	if len(reconstructed) > len(data):
+	reconstructed = reconstructed[:len(data)]
+	elif len(reconstructed) < len(data):
+	# Pad with last value if needed
+	reconstructed = np.concatenate([
+	reconstructed, 
+	np.full(len(data) - len(reconstructed), reconstructed[-1])
+	])
+	
+	transformed_series = pd.Series(reconstructed, index=data.index)
+	
+	elif reconstruction_strategy == 'high_frequency_only':
+	# Use only detail coefficients (high-frequency components)
+	detail_only_coeffs = [np.zeros_like(coeffs[0])] + coeffs[1:]
+	reconstructed = pywt.waverec(detail_only_coeffs, wavelet)
+	
+	# Trim/pad to match original length
+	if len(reconstructed) != len(data):
+	if len(reconstructed) > len(data):
+	reconstructed = reconstructed[:len(data)]
+	else:
+	reconstructed = np.concatenate([
+	reconstructed, 
+	np.zeros(len(data) - len(reconstructed))
+	])
+	
+	transformed_series = pd.Series(reconstructed, index=data.index)
+	
+	elif reconstruction_strategy == 'denoised':
+	# Apply soft thresholding for denoising
+	threshold = np.std(data) * np.sqrt(2 * np.log(len(data)))
+	
+	modified_coeffs = coeffs.copy()
+	for i in range(1, len(modified_coeffs)):  # Skip approximation coefficients
+	modified_coeffs[i] = pywt.threshold(
+	modified_coeffs[i], 
+	threshold / (2**i),  # Scale threshold by level
+	mode='soft'
+	)
+	
+	reconstructed = pywt.waverec(modified_coeffs, wavelet)
+	
+	# Trim/pad to match original length
+	if len(reconstructed) != len(data):
+	if len(reconstructed) > len(data):
+	reconstructed = reconstructed[:len(data)]
+	else:
+	reconstructed = np.concatenate([
+	reconstructed, 
+	np.full(len(data) - len(reconstructed), reconstructed[-1])
+	])
+	
+	transformed_series = pd.Series(reconstructed, index=data.index)
+	
+	return {
+		'transformed_series': transformed_series,
+		'wavelet_coefficients': coeffs,
+		'level_analysis': level_analysis,
+		'reconstruction_strategy': reconstruction_strategy,
+		'wavelet_used': wavelet,
+		'decomposition_levels': levels
+	}
+\end{lstlisting}
+
+
+
+\section{Transformation Validation and Selection}
+\subsection{Comprehensive Transformation Evaluation}
+\textbf{Multi-Criteria Transformation Assessment:}
+
+
+\begin{marginfigure}[.5cm]
+	\quad
+	\qrcode[height=1.5in]{https://github.com/subh700/Time-Series-Data-Preparation-Foundations-and-Modern-Practice/blob/main/7.4%20Multi-Criteria%20Transformation%20Assessment.py
+	}
+\end{marginfigure}
+\begin{lstlisting}[style=mypython] def def evaluate_transformation_quality(original_data, transformed_data, transformation_method):
+	"""
+	Comprehensive evaluation of transformation quality across multiple dimensions.
+	"""
+	
+	evaluation_results = {
+		'stationarity_improvement': {},
+		'distributional_properties': {},
+		'temporal_structure_preservation': {},
+		'interpretability_impact': {},
+		'overall_score': 0
+	}
+	
+	# 1. Stationarity Assessment
+	orig_stationarity = comprehensive_stationarity_assessment(original_data)
+	trans_stationarity = comprehensive_stationarity_assessment(transformed_data)
+	
+	evaluation_results['stationarity_improvement'] = {
+		'original_adf_pvalue': orig_stationarity['statistical_tests']['adf']['p_value'],
+		'transformed_adf_pvalue': trans_stationarity['statistical_tests']['adf']['p_value'],
+		'stationarity_achieved': trans_stationarity['overall_conclusion'] == 'stationary',
+		'improvement_score': calculate_stationarity_improvement_score(
+		orig_stationarity, trans_stationarity
+		)
+	}
+	
+	# 2. Distributional Properties
+	from scipy import stats
+	
+	orig_skew = stats.skew(original_data.dropna())
+	trans_skew = stats.skew(transformed_data.dropna())
+	orig_kurtosis = stats.kurtosis(original_data.dropna())
+	trans_kurtosis = stats.kurtosis(transformed_data.dropna())
+	
+	# Normality tests
+	orig_normality = stats.jarque_bera(original_data.dropna())
+	trans_normality = stats.jarque_bera(transformed_data.dropna())
+	
+	evaluation_results['distributional_properties'] = {
+		'skewness_change': abs(trans_skew) - abs(orig_skew),  # Negative is better
+		'kurtosis_change': abs(trans_kurtosis - 3) - abs(orig_kurtosis - 3),  # Closer to 3 is better
+		'normality_improvement': orig_normality[1] - trans_normality[1],  # Higher p-value is better
+		'distribution_score': calculate_distributional_score(
+		orig_skew, trans_skew, orig_kurtosis, trans_kurtosis,
+		orig_normality[1], trans_normality[1]
+		)
+	}
+	
+	# 3. Temporal Structure Preservation
+	from statsmodels.tsa.stattools import acf
+	
+	# Calculate autocorrelation functions
+	orig_acf = acf(original_data.dropna(), nlags=min(24, len(original_data)//4), missing='drop')
+	trans_acf = acf(transformed_data.dropna(), nlags=min(24, len(transformed_data)//4), missing='drop')
+	
+	# Correlation between ACFs (measure of structure preservation)
+	min_len = min(len(orig_acf), len(trans_acf))
+	acf_correlation = np.corrcoef(orig_acf[:min_len], trans_acf[:min_len])[0, 1]
+	
+	# Spectral density preservation (frequency domain analysis)
+	orig_psd = np.abs(np.fft.fft(original_data.dropna().values))**2
+	trans_psd = np.abs(np.fft.fft(transformed_data.dropna().values))**2
+	
+	# Normalize PSDs for comparison
+	orig_psd_norm = orig_psd / np.sum(orig_psd)
+	trans_psd_norm = trans_psd / np.sum(trans_psd)
+	
+	spectral_similarity = calculate_spectral_similarity(orig_psd_norm, trans_psd_norm)
+	
+	evaluation_results['temporal_structure_preservation'] = {
+		'acf_correlation': acf_correlation if not np.isnan(acf_correlation) else 0,
+		'spectral_similarity': spectral_similarity,
+		'structure_preservation_score': (acf_correlation + spectral_similarity) / 2 if not np.isnan(acf_correlation) else spectral_similarity / 2
+	}
+	
+	# 4. Interpretability Impact
+	interpretability_score = assess_interpretability_impact(transformation_method, original_data, transformed_data)
+	evaluation_results['interpretability_impact'] = interpretability_score
+	
+	# 5. Calculate Overall Score
+	weights = {
+		'stationarity': 0.4,
+		'distribution': 0.2,
+		'structure_preservation': 0.3,
+		'interpretability': 0.1
+	}
+	
+	overall_score = (
+	weights['stationarity'] * evaluation_results['stationarity_improvement']['improvement_score'] +
+	weights['distribution'] * evaluation_results['distributional_properties']['distribution_score'] +
+	weights['structure_preservation'] * evaluation_results['temporal_structure_preservation']['structure_preservation_score'] +
+	weights['interpretability'] * evaluation_results['interpretability_impact']['score']
+	)
+	
+	evaluation_results['overall_score'] = overall_score
+	
+	return evaluation_results
+	
+	def calculate_stationarity_improvement_score(orig_results, trans_results):
+	"""Calculate improvement in stationarity (0-1 scale)."""
+	
+	orig_adf_p = orig_results['statistical_tests']['adf']['p_value']
+	trans_adf_p = trans_results['statistical_tests']['adf']['p_value']
+	
+	# Base score from achieving stationarity
+	if trans_results['overall_conclusion'] == 'stationary':
+	base_score = 0.7
+	else:
+	base_score = 0.3
+	
+	# Bonus for p-value improvement
+	p_value_improvement = max(0, orig_adf_p - trans_adf_p) / max(orig_adf_p, 0.01)
+	p_value_bonus = min(0.3, p_value_improvement * 0.3)
+	
+	return base_score + p_value_bonus
+	
+	def calculate_distributional_score(orig_skew, trans_skew, orig_kurt, trans_kurt, orig_norm_p, trans_norm_p):
+	"""Calculate distributional improvement score (0-1 scale)."""
+	
+	# Skewness improvement (closer to 0 is better)
+	skew_improvement = max(0, abs(orig_skew) - abs(trans_skew)) / max(abs(orig_skew), 1)
+	skew_score = min(0.33, skew_improvement * 0.33)
+	
+	# Kurtosis improvement (closer to 3 is better for normal distribution)
+	kurt_improvement = max(0, abs(orig_kurt - 3) - abs(trans_kurt - 3)) / max(abs(orig_kurt - 3), 1)
+	kurt_score = min(0.33, kurt_improvement * 0.33)
+	
+	# Normality improvement
+	norm_improvement = max(0, trans_norm_p - orig_norm_p)
+	norm_score = min(0.34, norm_improvement * 0.34)
+	
+	return skew_score + kurt_score + norm_score
+	
+	def calculate_spectral_similarity(psd1, psd2):
+	"""Calculate spectral similarity between two power spectral densities."""
+	
+	# Use Jensen-Shannon divergence for similarity
+	from scipy.spatial.distance import jensenshannon
+	
+	# Ensure same length
+	min_len = min(len(psd1), len(psd2))
+	psd1_trimmed = psd1[:min_len]
+	psd2_trimmed = psd2[:min_len]
+	
+	# Calculate JS divergence (0 = identical, 1 = completely different)
+	js_divergence = jensenshannon(psd1_trimmed, psd2_trimmed)
+	
+	# Convert to similarity score (1 = identical, 0 = completely different)
+	similarity = 1 - js_divergence
+	
+	return similarity if not np.isnan(similarity) else 0
+	
+	def assess_interpretability_impact(transformation_method, original_data, transformed_data):
+	"""Assess impact on interpretability based on transformation type."""
+	
+	interpretability_scores = {
+		'log': {'score': 0.8, 'reason': 'Logarithmic transformation maintains intuitive interpretation'},
+		'sqrt': {'score': 0.7, 'reason': 'Square root transformation somewhat interpretable'},
+		'box_cox': {'score': 0.6, 'reason': 'Box-Cox transformation less intuitive but systematic'},
+		'differencing': {'score': 0.9, 'reason': 'Differencing represents change, highly interpretable'},
+		'fractional_differencing': {'score': 0.5, 'reason': 'Fractional differencing difficult to interpret'},
+		'emd': {'score': 0.4, 'reason': 'EMD components not directly interpretable'},
+		'wavelet': {'score': 0.3, 'reason': 'Wavelet coefficients require specialized knowledge'},
+		'power': {'score': 0.5, 'reason': 'Power transformations moderately interpretable'}
+	}
+	
+	# Determine transformation type
+	if 'log' in transformation_method.lower():
+	method_key = 'log'
+	elif 'box' in transformation_method.lower() and 'cox' in transformation_method.lower():
+	method_key = 'box_cox'
+	elif 'diff' in transformation_method.lower() and 'fractional' in transformation_method.lower():
+	method_key = 'fractional_differencing'
+	elif 'diff' in transformation_method.lower():
+	method_key = 'differencing'
+	elif 'emd' in transformation_method.lower():
+	method_key = 'emd'
+	elif 'wavelet' in transformation_method.lower():
+	method_key = 'wavelet'
+	elif 'sqrt' in transformation_method.lower():
+	method_key = 'sqrt'
+	else:
+	method_key = 'power'
+	
+	base_score = interpretability_scores.get(method_key, {'score': 0.5, 'reason': 'Unknown transformation type'})
+	
+	# Adjust score based on magnitude of transformation
+	original_range = original_data.max() - original_data.min()
+	transformed_range = transformed_data.max() - transformed_data.min()
+	
+	if original_range > 0:
+	range_ratio = transformed_range / original_range
+	
+	# Penalize extreme range changes
+	if range_ratio > 10 or range_ratio < 0.1:
+	base_score['score'] *= 0.8
+	elif range_ratio > 5 or range_ratio < 0.2:
+	base_score['score'] *= 0.9
+	
+	return base_score
+\end{lstlisting}
+
+\par This comprehensive transformation framework provides:
+
+\begin{enumerate}
+	\item \textbf{Mathematical Rigor: }Proper statistical testing and optimization procedures
+
+\item \textbf{Practical Flexibility:} Multiple transformation approaches for different data characteristics
+
+\item \textbf{Quality Assessment:} Multi-dimensional evaluation of transformation effectiveness
+
+\item \textbf{Interpretability Preservation:} Consideration of business interpretation requirements
+
+\item \textbf{Automated Selection:} Data-driven choice of optimal transformation methods
+\end{enumerate}
+
+\par The framework enables practitioners to systematically approach stationarity transformation while maintaining awareness of trade-offs between mathematical requirements and practical interpretability.
